@@ -49,7 +49,7 @@ export interface GraphNode {
   notes: ReviewNote[];
 }
 
-/** "injects": a origem é uma dependência injetada no destino (a seta vai da dependência para quem a recebe). */
+/** "injects": ramo lateral. A origem injeta o destino como dependência de apoio (a seta vai de quem injeta para a dependência). */
 export type EdgeKind = "calls" | "dispatches" | "reads" | "writes" | "renders" | "depends" | "injects";
 
 export interface GraphEdge {

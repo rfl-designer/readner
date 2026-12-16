@@ -37,17 +37,18 @@ describe("normalizeGraph", () => {
         { id: "ctrl", kind: "controller", label: "Controller", files: [{ path: "c.php" }] },
       ],
       edges: [
-        { source: "svc", target: "req", kind: "injects", label: "injeta no método" },
-        { source: "req", target: "ctrl", kind: "injects" },
+        { source: "req", target: "svc", kind: "injects", label: "usa (método)" },
+        { source: "ctrl", target: "req", kind: "calls" },
       ],
     });
     const g = normalizeGraph(raw, [file("s.php"), file("r.php"), file("c.php")]);
-    expect(g.edges.map((e) => `${e.source}->${e.target}:${e.kind}`)).toEqual(["svc->req:injects", "req->ctrl:injects"]);
+    expect(g.edges.map((e) => `${e.source}->${e.target}:${e.kind}`)).toEqual(["req->svc:injects", "ctrl->req:calls"]);
   });
 
   it("o prompt do agente traz a regra de injeção de dependência", () => {
     expect(SYSTEM_PROMPT).toContain('kind="injects"');
-    expect(SYSTEM_PROMPT).toContain("Service → FormRequest → Controller");
+    expect(SYSTEM_PROMPT).toContain("UMA linha principal");
+    expect(SYSTEM_PROMPT).toContain("FormRequest → Service");
     expect(SYSTEM_PROMPT).toContain("NÃO ligue esse Service ao controller");
   });
 });
