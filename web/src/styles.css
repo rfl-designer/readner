@@ -134,6 +134,10 @@ textarea { width: 100%; resize: vertical; }
 .repo-name { font-family: var(--mono); font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
 .repo-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .manual { display: flex; gap: 8px; }
+.owner-row { display: flex; align-items: center; gap: 8px; }
+.owner-row select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border-2); border-radius: 7px; padding: 6px 8px; flex: 1; min-width: 0; }
+.banner.rounded { border: 1px solid rgba(245, 165, 36, 0.3); border-radius: 8px; align-items: flex-start; margin: 0; }
+.banner.rounded svg { flex: none; margin-top: 3px; }
 .manual input { flex: 1; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .radio-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

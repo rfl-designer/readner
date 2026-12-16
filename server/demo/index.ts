@@ -1,6 +1,6 @@
 import { structuredPatch } from "diff";
 import type {
-  FileStatus, PullDetail, PullFile, PullSummary, RepoRef, ReviewComment, SubmitReviewRequest,
+  FileStatus, PullDetail, PullFile, PullSummary, RepoListing, RepoRef, ReviewComment, SubmitReviewRequest,
 } from "../../shared/types.js";
 import { HttpError, type CodeHit, type DirEntry, type PullProvider } from "../provider.js";
 import { LOJA_CONTEXT, LOJA_FILES, type FixtureFile } from "./files-loja.js";
@@ -169,6 +169,9 @@ const REPOS: RepoRef[] = [
   { fullName: "acme/painel-web", private: true, description: "Painel administrativo (React)", pushedAt: ago(1), defaultBranch: "main" },
   { fullName: "acme/docs", private: false, description: "Documentação pública", pushedAt: ago(9), defaultBranch: "main" },
   { fullName: "acme/infra", private: true, description: "Terraform e pipelines", pushedAt: ago(20), defaultBranch: "main" },
+  { fullName: "globex/pagamentos", private: true, description: "Serviço de pagamentos", pushedAt: ago(2), defaultBranch: "main" },
+  { fullName: "globex/app-mobile", private: true, description: "App iOS e Android", pushedAt: ago(5), defaultBranch: "main" },
+  { fullName: "voce/dotfiles", private: false, description: "Configurações pessoais", pushedAt: ago(40), defaultBranch: "main" },
 ];
 
 const initialComments = (): Map<string, ReviewComment[]> => {
@@ -197,8 +200,16 @@ export class DemoProvider implements PullProvider {
     return { login: "voce", avatar: "" };
   }
 
-  async listRepos() {
-    return REPOS;
+  async listRepos(): Promise<RepoListing> {
+    return {
+      repos: REPOS,
+      orgs: ["acme", "globex"],
+      warnings: ["initech: Resource protected by organization SAML enforcement. Se a organização usa SSO, autorize o token em GitHub → Settings → Tokens → Configure SSO."],
+    };
+  }
+
+  async listOrgRepos(org: string): Promise<RepoRef[]> {
+    return REPOS.filter((r) => r.fullName.startsWith(org + "/"));
   }
 
   async listOpenPulls(repo: string): Promise<PullSummary[]> {

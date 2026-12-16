@@ -73,8 +73,14 @@ app.get("/api/status", async (_req, res) => {
   res.json(info);
 });
 
-app.get("/api/repos", async (_req, res) => {
-  res.json({ repos: await need().listRepos() });
+app.get("/api/repos", async (req, res) => {
+  const org = req.query.org;
+  if (typeof org === "string" && org) {
+    // Organização digitada à mão: lista só ela.
+    if (!/^[A-Za-z0-9-]{1,39}$/.test(org)) throw new HttpError(400, "Nome de organização inválido.");
+    return res.json({ repos: await need().listOrgRepos(org), orgs: [org], warnings: [] });
+  }
+  res.json(await need().listRepos());
 });
 
 app.get("/api/selection", async (_req, res) => {

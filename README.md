@@ -34,8 +34,11 @@ Preencha o `.env`:
 | `ANTHROPIC_MODEL` | Opcional. Padrão: `claude-opus-5-5`. |
 | `ANTHROPIC_EFFORT` | Opcional. `low`, `medium`, `high`, `xhigh` ou `max`. Padrão: `high`. |
 
-**Token do GitHub.** Use um token clássico com o escopo `repo`.
+**Token do GitHub.** Use um token clássico com os escopos `repo` e `read:org`.
 Em um token fine-grained, dê estas permissões: *Pull requests* (leitura e escrita), *Contents* (leitura) e *Metadata* (leitura).
+Um token fine-grained vale para um só dono. Para usar repositórios de uma organização, escolha essa organização em *Resource owner* ao criar o token.
+
+**Organizações com SSO.** Autorize o token em *GitHub → Settings → Tokens → Configure SSO*. Sem isso, o GitHub recusa a organização. O Readner mostra o aviso no seletor e continua com as outras.
 
 Depois rode:
 
@@ -52,7 +55,7 @@ npm start        # tudo em http://localhost:3001
 
 ## Como usar
 
-- **Repositórios.** Clique em *Repositórios* e marque os que quer acompanhar. A escolha fica salva em `data/`.
+- **Repositórios.** Clique em *Repositórios* e marque os que quer acompanhar. A lista traz seus repositórios e os de todas as suas organizações. Use o filtro *dono* para ver uma organização. Para uma organização que não aparece, digite o nome dela no campo de baixo. A escolha fica salva em `data/`.
 - **Grafo.** Ao abrir uma PR sem grafo, o agente começa sozinho. O progresso aparece na tela. O grafo fica salvo, então abrir a PR de novo não gasta API. Use *Regenerar grafo* para repetir.
 - **Nó.** Clique para abrir o diff dos arquivos dele. Clique duas vezes (ou no ícone de expandir) para tela cheia. Arraste a borda do painel para mudar a largura. `Esc` fecha.
 - **Notas do agente.** Cada nó pode ter pontos de atenção (risco alto, médio ou baixo). Clique no `arquivo:linha` para ir direto ao trecho.

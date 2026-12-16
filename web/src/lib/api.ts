@@ -1,5 +1,5 @@
 import type {
-  AnalysisJob, PullDetail, PullSummary, RepoRef, ReviewComment, StatusInfo, StoredGraph, SubmitReviewRequest,
+  AnalysisJob, PullDetail, PullSummary, RepoListing, ReviewComment, StatusInfo, StoredGraph, SubmitReviewRequest,
 } from "@shared/types";
 
 export class ApiError extends Error {
@@ -30,7 +30,8 @@ const body = (v: unknown): RequestInit => ({ method: "POST", body: JSON.stringif
 
 export const api = {
   status: () => call<StatusInfo>("/api/status"),
-  repos: () => call<{ repos: RepoRef[] }>("/api/repos").then((r) => r.repos),
+  repos: () => call<RepoListing>("/api/repos"),
+  orgRepos: (org: string) => call<RepoListing>(`/api/repos?org=${encodeURIComponent(org)}`),
   selection: () => call<{ repos: string[] }>("/api/selection").then((r) => r.repos),
   saveSelection: (repos: string[]) =>
     call<{ repos: string[] }>("/api/selection", { method: "PUT", body: JSON.stringify({ repos }) }).then((r) => r.repos),

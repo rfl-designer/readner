@@ -3,6 +3,7 @@ import type {
   PullDetail,
   PullFile,
   PullSummary,
+  RepoListing,
   RepoRef,
   ReviewComment,
   SubmitReviewRequest,
@@ -76,17 +77,34 @@ export class GitHubProvider implements PullProvider {
     return this.viewerCache;
   }
 
-  async listRepos(): Promise<RepoRef[]> {
-    const repos = await this.paginate("/user/repos?sort=pushed&affiliation=owner,collaborator,organization_member", 5);
-    return repos
-      .filter((r) => !r.archived && !r.disabled)
-      .map((r) => ({
-        fullName: r.full_name,
-        private: r.private,
-        description: r.description,
-        pushedAt: r.pushed_at,
-        defaultBranch: r.default_branch,
-      }));
+  async listRepos(): Promise<RepoListing> {
+    const [own, orgList] = await Promise.allSettled([
+      this.paginate("/user/repos?sort=pushed&affiliation=owner,collaborator,organization_member", 5),
+      this.paginate("/user/orgs", 3),
+    ]);
+    if (own.status === "rejected") throw own.reason;
+
+    const warnings: string[] = [];
+    let orgs: string[] = [];
+    if (orgList.status === "fulfilled") orgs = orgList.value.map((o: Json) => o.login);
+    else warnings.push(`Não consegui listar suas organizações: ${errText(orgList.reason)}${ORG_HINT}`);
+
+    const byName = new Map<string, RepoRef>();
+    for (const r of own.value) if (usable(r)) byName.set(r.full_name, mapRepo(r));
+
+    // Cada organização é buscada à parte. Uma que falhe (SSO, permissão) não derruba as outras.
+    const results = await Promise.allSettled(orgs.map((o) => this.listOrgRepos(o)));
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") for (const repo of r.value) byName.set(repo.fullName, repo);
+      else warnings.push(`${orgs[i]}: ${errText(r.reason)}${ORG_HINT}`);
+    });
+
+    return { repos: [...byName.values()], orgs: orgs.sort((a, b) => a.localeCompare(b)), warnings };
+  }
+
+  async listOrgRepos(org: string): Promise<RepoRef[]> {
+    const repos = await this.paginate(`/orgs/${encodeURIComponent(org)}/repos?type=all&sort=pushed`, 5);
+    return repos.filter(usable).map(mapRepo);
   }
 
   async listOpenPulls(repo: string): Promise<PullSummary[]> {
@@ -219,6 +237,18 @@ export class GitHubProvider implements PullProvider {
     return mapComment(c);
   }
 }
+
+const ORG_HINT = " Se a organização usa SSO, autorize o token em GitHub → Settings → Tokens → Configure SSO.";
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const usable = (r: Json) => !r.archived && !r.disabled;
+const mapRepo = (r: Json): RepoRef => ({
+  fullName: r.full_name,
+  private: r.private,
+  description: r.description,
+  pushedAt: r.pushed_at,
+  defaultBranch: r.default_branch,
+});
 
 function encodePath(p: string): string {
   return p.split("/").map(encodeURIComponent).join("/");

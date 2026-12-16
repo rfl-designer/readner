@@ -84,6 +84,14 @@ export interface RepoRef {
   defaultBranch: string;
 }
 
+export interface RepoListing {
+  repos: RepoRef[];
+  /** Organizações das quais o usuário faz parte. */
+  orgs: string[];
+  /** Organizações ou listas que falharam (ex.: SSO não autorizado). */
+  warnings: string[];
+}
+
 export interface PullSummary {
   repo: string;
   number: number;
