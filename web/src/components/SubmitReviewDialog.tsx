@@ -15,9 +15,8 @@ const EVENTS: { value: ReviewEvent; label: string; hint: string }[] = [
 
 export function SubmitReviewDialog({ pr, onClose, onSent }: { pr: PullDetail; onClose: () => void; onSent: (url: string) => void }) {
   const qc = useQueryClient();
-  const { drafts, clear, remove } = useDrafts();
+  const { drafts, clear, remove, summary: body, setSummary: setBody } = useDrafts();
   const [event, setEvent] = useState<ReviewEvent>("COMMENT");
-  const [body, setBody] = useState("");
   const own = !!pr.viewer && pr.viewer === pr.author;
 
   const send = useMutation({

@@ -1,8 +1,10 @@
 import { AlertTriangle, ChevronDown, ChevronRight, Info, Maximize2, Minimize2, ShieldAlert, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { GraphNode, PullDetail, PullFile, ReviewComment } from "@shared/types";
+import { commentableLines, parsePatch } from "@shared/diff";
 import { useDrafts } from "../lib/drafts";
 import { KIND_META, RISK_META } from "../lib/kinds";
+import { Composer } from "./Comments";
 import { DiffView, PlainFileView } from "./DiffView";
 
 export interface PanelTarget {
@@ -24,13 +26,20 @@ interface Props {
 }
 
 export function NodePanel({ pr, target, maximized, onToggleMax, onClose, width, onResize }: Props) {
-  const { drafts } = useDrafts();
+  const { drafts, add, summary, appendSummary } = useDrafts();
   const byPath = useMemo(() => new Map(pr.files.map((f) => [f.path, f])), [pr.files]);
   const commentsByPath = useMemo(() => {
     const m = new Map<string, ReviewComment[]>();
     for (const c of pr.comments) m.set(c.path, [...(m.get(c.path) ?? []), c]);
     return m;
   }, [pr.comments]);
+
+  // Linhas do lado novo que aparecem no diff: só nelas o GitHub aceita comentário.
+  const commentable = useMemo(
+    () => new Map(pr.files.map((f) => [f.path, commentableLines(parsePatch(f.patch)).right])),
+    [pr.files],
+  );
+  const [composing, setComposing] = useState<number | null>(null);
 
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [focus, setFocus] = useState<{ path: string; line: number; nonce: number } | null>(null);
@@ -41,6 +50,7 @@ export function NodePanel({ pr, target, maximized, onToggleMax, onClose, width, 
     target.files.forEach((p, i) => (init[p] = i < 4));
     setOpen(init);
     setFocus(null);
+    setComposing(null);
   }, [target]);
 
   const goto = (path: string, line: number) => {
@@ -88,6 +98,10 @@ export function NodePanel({ pr, target, maximized, onToggleMax, onClose, width, 
                   const risk = RISK_META[note.severity];
                   const Icon = note.severity === "high" ? ShieldAlert : AlertTriangle;
                   const canJump = note.path && note.line && byPath.has(note.path);
+                  const canComment = !!(note.path && note.line && commentable.get(note.path)?.has(note.line));
+                  const alreadyDrafted = canComment && drafts.some((d) => d.path === note.path && d.line === note.line && d.side === "RIGHT");
+                  const summaryLine = `- ${note.path ? `\`${note.path.split("/").pop()}${note.line ? `:${note.line}` : ""}\`: ` : ""}${note.text}`;
+                  const inSummary = summary.includes(summaryLine);
                   return (
                     <li key={i} className="note" style={{ ["--rc" as string]: risk.color }}>
                       <Icon size={14} />
@@ -103,6 +117,41 @@ export function NodePanel({ pr, target, maximized, onToggleMax, onClose, width, 
                           )}
                         </div>
                         <div>{note.text}</div>
+                        {composing === i ? (
+                          <div className="note-composer">
+                            <Composer
+                              initial={note.text}
+                              submitLabel="Adicionar à review"
+                              hint="Edite o texto antes de adicionar. Ele não vai ao GitHub até você enviar a review."
+                              onCancel={() => setComposing(null)}
+                              onSubmit={(text) => {
+                                add({ path: note.path!, line: note.line!, side: "RIGHT", body: text });
+                                setComposing(null);
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          <div className="note-actions">
+                            {canComment ? (
+                              alreadyDrafted ? (
+                                <span className="muted small">Já há comentário pendente nesta linha</span>
+                              ) : (
+                                <button className="btn btn-sm" onClick={() => setComposing(i)}>Comentar na linha</button>
+                              )
+                            ) : null}
+                            {inSummary ? (
+                              <span className="muted small">No resumo da review</span>
+                            ) : (
+                              <button
+                                className="btn btn-sm btn-ghost"
+                                title={canComment ? "Em vez de comentar na linha, cita a nota no resumo" : "Esta nota não aponta para uma linha do diff. Ela só pode ir no resumo."}
+                                onClick={() => appendSummary(summaryLine)}
+                              >
+                                Adicionar ao resumo
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </li>
                   );
