@@ -1,12 +1,12 @@
 import {
-  Background, Controls, Handle, MarkerType, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider,
-  useReactFlow, type Edge, type Node, type NodeProps,
+  Background, BaseEdge, Controls, getBezierPath, Handle, MarkerType, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider,
+  useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps, type OnNodesChange,
 } from "@xyflow/react";
-import { ArrowDownUp, ArrowLeftRight, LocateFixed, MessageSquare } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { ArrowDownUp, ArrowLeftRight, LayoutDashboard, LocateFixed, MessageSquare } from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GraphNode, NodeKind, PrGraph, Risk } from "@shared/types";
 import { KIND_META, RISK_META } from "../lib/kinds";
-import { NODE_H, NODE_W, initialViewport, layoutGraph, type Direction } from "../lib/layout";
+import { NODE_H, NODE_W, initialViewport, layoutGraph, routedPath, type Direction, type Pt, type Route } from "../lib/layout";
 
 export interface NodeStats {
   files: number;
@@ -67,7 +67,48 @@ const PrNode = memo(function PrNode({ data }: NodeProps<PrNodeType>) {
   );
 });
 
+interface RoutedEdgeData extends Record<string, unknown> {
+  route?: Route;
+  moved: boolean;
+  dir: Direction;
+  text?: string;
+  active: boolean;
+}
+
+/** Aresta que segue a rota do dagre (desvia dos nós). Se o usuário moveu um dos nós, vira uma curva simples. */
+function RoutedEdge(props: EdgeProps<Edge<RoutedEdgeData>>) {
+  const { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, data } = props;
+  const dir = data?.dir ?? "LR";
+  let path: string;
+  let lx: number;
+  let ly: number;
+  if (data?.route && !data.moved && data.route.points.length > 2) {
+    path = routedPath(data.route.points, { x: sourceX, y: sourceY }, { x: targetX, y: targetY }, dir);
+    const l = data.route.label ?? data.route.points[Math.floor(data.route.points.length / 2)];
+    lx = l.x;
+    ly = l.y;
+  } else {
+    [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  }
+  return (
+    <BaseEdge
+      path={path}
+      markerEnd={markerEnd}
+      style={style}
+      labelX={lx}
+      labelY={ly}
+      label={data?.text}
+      labelStyle={{ fill: data?.active ? "#e6e9ef" : "#c3cad8", fontSize: 11 }}
+      labelBgStyle={{ fill: "#10141c", fillOpacity: 0.95, stroke: data?.active ? "#8b9bff" : "#2c3444", strokeWidth: 1 }}
+      labelBgPadding={[6, 3]}
+      labelBgBorderRadius={4}
+      interactionWidth={14}
+    />
+  );
+}
+
 const nodeTypes = { pr: PrNode };
+const edgeTypes = { routed: RoutedEdge };
 
 interface Props {
   graph: PrGraph;
@@ -77,12 +118,50 @@ interface Props {
   onSelect: (id: string | null) => void;
   onOpen: (id: string) => void;
   stats: Map<string, NodeStats>;
+  /** Chave para guardar as posições que o usuário arrastou. */
+  storageKey: string;
 }
 
-function Inner({ graph, dir, onDirChange, selectedId, onSelect, onOpen, stats }: Props) {
-  const positions = useMemo(() => layoutGraph(graph, dir), [graph, dir]);
+function Inner({ graph, dir, onDirChange, selectedId, onSelect, onOpen, stats, storageKey }: Props) {
+  const layout = useMemo(() => layoutGraph(graph, dir), [graph, dir]);
+
+  // Posições arrastadas pelo usuário, guardadas por PR e por direção.
+  const lsKey = `readner:layout:${storageKey}:${dir}`;
+  const [custom, setCustom] = useState<Record<string, Pt>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(lsKey) ?? "{}") as Record<string, Pt>;
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    if (Object.keys(custom).length) localStorage.setItem(lsKey, JSON.stringify(custom));
+    else localStorage.removeItem(lsKey);
+  }, [lsKey, custom]);
+  const positions = useMemo(() => {
+    const m = new Map(layout.positions);
+    for (const [id, p] of Object.entries(custom)) if (m.has(id)) m.set(id, p);
+    return m;
+  }, [layout, custom]);
   const rf = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const focusId = hovered ?? selectedId;
+
+  const nodesRef = useRef<PrNodeType[]>([]);
+  const onNodesChange: OnNodesChange<PrNodeType> = useCallback((changes) => {
+    // Só interessa o movimento: aplica as mudanças e guarda as posições que mudaram.
+    const before = nodesRef.current;
+    const after = changes.applyTo(before);
+    const moved: Record<string, Pt> = {};
+    for (const n of after) {
+      const old = before.find((b) => b.id === n.id);
+      if (old && (old.position.x !== n.position.x || old.position.y !== n.position.y)) {
+        moved[n.id] = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
+      }
+    }
+    if (Object.keys(moved).length) setCustom((cur) => ({ ...cur, ...moved }));
+  }, []);
 
   // Ao selecionar um nó, o painel abre e o canvas encolhe. Centraliza o nó para ele não sumir.
   useEffect(() => {
@@ -98,16 +177,21 @@ function Inner({ graph, dir, onDirChange, selectedId, onSelect, onOpen, stats }:
   const resetView = useCallback(() => {
     const el = box.current;
     if (!el) return;
-    rf.setViewport(initialViewport(positions, dir, el.clientWidth, el.clientHeight), { duration: 300 });
-  }, [rf, positions, dir]);
+    rf.setViewport(initialViewport(layout.positions, dir, el.clientWidth, el.clientHeight), { duration: 300 });
+  }, [rf, layout, dir]);
+
+  const reorganize = useCallback(() => {
+    setCustom({});
+    resetView();
+  }, [resetView]);
 
   const nodes: PrNodeType[] = useMemo(() => {
     const neighbors = new Set<string>();
-    if (selectedId) {
-      neighbors.add(selectedId);
+    if (focusId) {
+      neighbors.add(focusId);
       for (const e of graph.edges) {
-        if (e.source === selectedId) neighbors.add(e.target);
-        if (e.target === selectedId) neighbors.add(e.source);
+        if (e.source === focusId) neighbors.add(e.target);
+        if (e.target === focusId) neighbors.add(e.source);
       }
     }
     return graph.nodes.map((n) => ({
@@ -121,38 +205,37 @@ function Inner({ graph, dir, onDirChange, selectedId, onSelect, onOpen, stats }:
         dir,
         stats: stats.get(n.id) ?? { files: 0, additions: 0, deletions: 0, comments: 0 },
         selected: n.id === selectedId,
-        dim: !!selectedId && !neighbors.has(n.id),
+        dim: !!focusId && !neighbors.has(n.id),
       },
     }));
-  }, [graph, positions, dir, selectedId, stats]);
+  }, [graph, positions, dir, selectedId, focusId, stats]);
+  nodesRef.current = nodes;
 
   const edges: Edge[] = useMemo(
     () =>
       graph.edges.map((e) => {
-        const active = selectedId !== null && (e.source === selectedId || e.target === selectedId);
-        const faded = selectedId !== null && !active;
-        const color = active ? "#8b9bff" : "#586174";
+        const active = focusId !== null && (e.source === focusId || e.target === focusId);
+        const faded = focusId !== null && !active;
+        const color = active ? "#8b9bff" : "#6b7690";
+        const moved = e.source in custom || e.target in custom;
         return {
           id: e.id,
           source: e.source,
           target: e.target,
-          type: "smoothstep",
-          label: e.label,
+          type: "routed",
           animated: active || e.kind === "dispatches",
-          markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 },
+          zIndex: active ? 10 : 0,
+          markerEnd: { type: MarkerType.ArrowClosed, color, width: 18, height: 18 },
           style: {
             stroke: color,
-            strokeWidth: active ? 2 : 1.4,
-            opacity: faded ? 0.25 : 1,
+            strokeWidth: active ? 2.4 : 1.7,
+            opacity: faded ? 0.22 : 1,
             strokeDasharray: e.kind === "dispatches" ? "6 4" : e.kind === "depends" ? "2 4" : undefined,
           },
-          labelStyle: { fill: "#c3cad8", fontSize: 11 },
-          labelBgStyle: { fill: "#10141c", fillOpacity: 0.92 },
-          labelBgPadding: [6, 3] as [number, number],
-          labelBgBorderRadius: 4,
+          data: { route: layout.routes.get(e.id), moved, dir, text: e.label, active } satisfies RoutedEdgeData,
         };
       }),
-    [graph.edges, selectedId],
+    [graph.edges, focusId, layout, custom, dir],
   );
 
   const kinds = useMemo(() => [...new Set(graph.nodes.map((n) => n.kind))] as NodeKind[], [graph.nodes]);
@@ -168,6 +251,11 @@ function Inner({ graph, dir, onDirChange, selectedId, onSelect, onOpen, stats }:
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
+      onNodesChange={onNodesChange}
+      nodeDragThreshold={4}
+      onNodeMouseEnter={(_, node) => setHovered(node.id)}
+      onNodeMouseLeave={() => setHovered(null)}
       minZoom={0.15}
       maxZoom={1.8}
       nodesConnectable={false}
@@ -187,6 +275,13 @@ function Inner({ graph, dir, onDirChange, selectedId, onSelect, onOpen, stats }:
           <button className={dir === "LR" ? "on" : ""} onClick={() => onDirChange("LR")} title="Da esquerda para a direita"><ArrowLeftRight size={14} /></button>
           <button className={dir === "TB" ? "on" : ""} onClick={() => onDirChange("TB")} title="De cima para baixo"><ArrowDownUp size={14} /></button>
           <button onClick={resetView} title="Voltar ao início do fluxo"><LocateFixed size={14} /></button>
+          <button
+            onClick={reorganize}
+            disabled={Object.keys(custom).length === 0}
+            title={Object.keys(custom).length ? "Reorganizar automaticamente (desfaz as posições que você arrastou)" : "Arraste os nós para organizar o fluxo"}
+          >
+            <LayoutDashboard size={14} />
+          </button>
         </div>
       </Panel>
       <Panel position="bottom-center">

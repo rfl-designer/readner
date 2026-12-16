@@ -193,6 +193,7 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
                 setMaximized(true);
               }}
               stats={stats}
+              storageKey={`${repo}#${number}@${stored.data!.createdAt}`}
             />
           )}
 

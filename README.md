@@ -60,6 +60,7 @@ npm start        # tudo em http://localhost:3001
 - **Nó.** Clique para abrir o diff dos arquivos dele. Clique duas vezes (ou no ícone de expandir) para tela cheia. Arraste a borda do painel para mudar a largura. `Esc` fecha.
 - **Notas do agente.** Cada nó pode ter pontos de atenção (risco alto, médio ou baixo). Clique no `arquivo:linha` para ir direto ao trecho.
 - **Nota para a review.** Em *Comentar na linha*, o texto da nota abre em um campo editável. Ao confirmar, ele vira comentário pendente naquela linha. Em *Adicionar ao resumo*, a nota entra no resumo da review. Use o resumo quando a nota não aponta para uma linha do diff. Nada vai ao GitHub antes de você enviar a review.
+- **Organizar o fluxo.** Arraste os nós para onde quiser. O Readner guarda as posições por PR e por direção do grafo. As ligações contornam os nós e mostram o rótulo. Passe o mouse sobre um nó para destacar as ligações dele. O botão de reorganizar (último ícone no canto do grafo) volta ao layout automático.
 - **Contexto.** Nós tracejados não mudaram na PR. O agente os incluiu porque fazem parte do caminho.
 - **Expandir o diff.** Os botões entre os blocos mostram as linhas ocultas, 20 por vez, ou todas.
 - **Comentar.** Passe o mouse sobre o número da linha e clique em **+**. O comentário fica *pendente* no seu navegador.
