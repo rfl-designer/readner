@@ -59,12 +59,30 @@ export interface GraphEdge {
   kind: EdgeKind;
 }
 
+/**
+ * Fatia vertical de uma PR grande: um fluxo de ponta a ponta, com o seu próprio grafo.
+ * Um arquivo (e um nó) pode aparecer em mais de uma fatia.
+ */
+export interface GraphSlice {
+  id: string;
+  title: string;
+  summary: string;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  /** true quando o agente não montou o grafo da fatia e o servidor usou um grafo mínimo. */
+  failed?: boolean;
+}
+
 export interface PrGraph {
   title: string;
   overview: string;
+  /** PR sem fatias: o grafo inteiro. Com fatias, estas duas listas ficam vazias. */
   nodes: GraphNode[];
   edges: GraphEdge[];
+  slices?: GraphSlice[];
 }
+
+export type AnalyzeMode = "auto" | "single" | "sliced";
 
 export interface StoredGraph {
   graph: PrGraph;

@@ -246,7 +246,7 @@ function Inner({ graph, dir, onDirChange, selectedId, onSelect, onOpen, stats, s
       key={`${dir}:${graph.nodes.length}:${graph.title}`}
       onInit={() => requestAnimationFrame(() => {
         const el = box.current;
-        if (el) rf.setViewport(initialViewport(positions, dir, el.clientWidth, el.clientHeight));
+        if (el) rf.setViewport(initialViewport(layout.positions, dir, el.clientWidth, el.clientHeight));
       })}
       nodes={nodes}
       edges={edges}

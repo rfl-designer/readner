@@ -1,10 +1,14 @@
 import { structuredPatch } from "diff";
 import type {
-  FileStatus, PullDetail, PullFile, PullSummary, RepoListing, RepoRef, ReviewComment, SubmitReviewRequest,
+  FileStatus, PrGraph, PullDetail, PullFile, PullSummary, RepoListing, RepoRef, ReviewComment, SubmitReviewRequest,
 } from "../../shared/types.js";
 import { HttpError, type CodeHit, type DirEntry, type PullProvider } from "../provider.js";
 import { LOJA_CONTEXT, LOJA_FILES, type FixtureFile } from "./files-loja.js";
 import { AUTH_FILES, PAINEL_FILES } from "./files-small.js";
+import { PAGAMENTOS_FILES } from "./files-pagamentos.js";
+import { PAGAMENTOS_SLICES, pagamentosGraph, type DemoSlicePlan } from "./graph-pagamentos.js";
+import { assembleSlicedGraph, type PlannedSlice } from "../slices.js";
+import { normalizeGraph } from "../graph.js";
 import { RawGraphSchema } from "../graph.js";
 import type { z } from "zod";
 
@@ -25,6 +29,8 @@ interface DemoPull {
   daysAgo: number;
   labels: { name: string; color: string }[];
   graph: (lineOf: (path: string, re: RegExp) => number) => RawGraph;
+  /** Divisão em fatias verticais (para a demonstração das fatias). */
+  slicePlan?: DemoSlicePlan;
 }
 
 function toPatch(f: FixtureFile): string {
@@ -102,6 +108,15 @@ const PULLS: DemoPull[] = [
         { source: "route", target: "test", label: "coberto por", kind: "depends" },
       ],
     }),
+    slicePlan: {
+      overview: "A PR tem um pedido HTTP e três efeitos que reagem ao evento `OrderCancelled`. Cada fatia segue um desses caminhos. O serviço, o evento e o modelo aparecem em mais de uma fatia.",
+      slices: [
+        { id: "pedido", title: "Pedir o cancelamento", summary: "Da rota até a mudança de status: middleware, validação, controller, serviço, modelo, migração e teste.", nodeIds: ["route", "mw", "req", "ctrl", "svc", "model", "mig", "test"] },
+        { id: "estorno", title: "Estorno do pagamento", summary: "O evento chama o listener que estorna no gateway ou credita na carteira. É o ponto com mais risco.", nodeIds: ["svc", "evt", "refund", "gw"] },
+        { id: "estoque", title: "Reposição de estoque", summary: "O listener devolve a quantidade de cada item ao estoque do produto.", nodeIds: ["svc", "evt", "stock", "model"] },
+        { id: "email", title: "E-mail ao cliente", summary: "O listener agenda um job em fila que envia o e-mail de cancelamento.", nodeIds: ["svc", "evt", "mailL", "job"] },
+      ],
+    },
   },
   {
     repo: "acme/loja-api",
@@ -161,6 +176,22 @@ const PULLS: DemoPull[] = [
         { source: "hook", target: "api", label: "GET", kind: "reads" },
       ],
     }),
+  },
+  {
+    repo: "globex/pagamentos",
+    number: 31,
+    title: "Reembolsos, disputas e conciliação",
+    body: "Três fluxos de pós-venda no serviço de pagamentos:\n\n- **Reembolso** (30 dias)\n- **Disputa / chargeback** (120 dias)\n- **Conciliação** (7 dias)\n\nTodos usam o novo `Ledger` e disparam um webhook assinado... em breve.",
+    author: "lucas-pay",
+    draft: false,
+    headRef: "feat/pos-venda",
+    baseRef: "main",
+    files: PAGAMENTOS_FILES,
+    comments: [],
+    daysAgo: 0,
+    labels: [{ name: "feature", color: "0e8a16" }, { name: "grande", color: "b60205" }],
+    graph: (L) => pagamentosGraph(L),
+    slicePlan: PAGAMENTOS_SLICES,
   },
 ];
 
@@ -315,5 +346,28 @@ export class DemoProvider implements PullProvider {
       return idx >= 0 ? idx + 1 : 1;
     };
     return p.graph(lineOf);
+  }
+
+  /** PR com divisão pronta em fatias? */
+  hasDemoSlices(repo: string, number: number): boolean {
+    return !!this.find(repo, number).slicePlan;
+  }
+
+  /** Grafo em fatias da PR de demonstração: cada fatia pega um subconjunto dos nós (que podem se repetir). */
+  demoSlices(repo: string, number: number, files: PullFile[]): PrGraph | null {
+    const p = this.find(repo, number);
+    if (!p.slicePlan) return null;
+    const full = this.demoGraph(repo, number);
+    const diff = new Map(files.map((f) => [f.path, f]));
+    const planned: PlannedSlice[] = [];
+    const results = p.slicePlan.slices.map((s) => {
+      const ids = new Set(s.nodeIds);
+      const nodes = full.nodes.filter((n) => ids.has(n.id));
+      const paths = [...new Set(nodes.flatMap((n) => (n.files ?? []).map((f) => f.path)))].filter((x) => diff.has(x));
+      planned.push({ id: s.id, title: s.title, summary: s.summary, files: paths });
+      const raw = RawGraphSchema.parse({ ...full, nodes, edges: (full.edges ?? []).filter((e) => ids.has(e.source) && ids.has(e.target)) });
+      return { graph: normalizeGraph(raw, paths.map((x) => diff.get(x)!)) };
+    });
+    return assembleSlicedGraph({ title: full.title ?? "", overview: p.slicePlan.overview, slices: planned }, results);
   }
 }

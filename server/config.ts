@@ -10,5 +10,7 @@ export const config = {
   anthropicKey: env.ANTHROPIC_API_KEY?.trim() || "",
   model: env.ANTHROPIC_MODEL?.trim() || "claude-opus-5-5",
   effort: (env.ANTHROPIC_EFFORT?.trim() || "high") as "low" | "medium" | "high" | "xhigh" | "max",
+  sliceFiles: Number(env.SLICE_FILES) || 40,
+  sliceLines: Number(env.SLICE_LINES) || 3000,
   dataDir: env.READNER_DATA_DIR?.trim() || "data",
 };

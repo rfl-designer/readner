@@ -2,7 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import type { StatusInfo, PullSummary } from "../shared/types.js";
+import type { AnalyzeMode, StatusInfo, PullSummary } from "../shared/types.js";
 import { analyzePull } from "./agent/analyze.js";
 import { config } from "./config.js";
 import { DemoProvider } from "./demo/index.js";
@@ -10,6 +10,7 @@ import { GitHubProvider } from "./github.js";
 import { RawGraphSchema, normalizeGraph } from "./graph.js";
 import { getJob, startJob } from "./jobs.js";
 import { HttpError, type PullProvider } from "./provider.js";
+import { shouldSlice, type SliceThreshold } from "./slices.js";
 import { getGraph, getSelection, graphIndex, graphKey, isRepoName, saveGraph, setSelection } from "./store.js";
 
 const demoProvider = config.demo ? new DemoProvider() : null;
@@ -143,6 +144,11 @@ app.post("/api/pulls/:owner/:repo/:number/analyze", async (req, res) => {
     throw new HttpError(412, "ANTHROPIC_API_KEY não configurada. Veja o arquivo .env.example.");
   }
 
+  const body = z.object({ mode: z.enum(["auto", "single", "sliced"]).default("auto") }).safeParse(req.body ?? {});
+  if (!body.success) throw new HttpError(400, "Modo de análise inválido.");
+  const mode = body.data.mode;
+  const sliceThreshold = { files: config.sliceFiles, lines: config.sliceLines };
+
   const job = startJob(`${repo}#${number}`, async (emit) => {
     emit("info", "Baixando o diff da PR");
     const pr = await p.getPull(repo, number);
@@ -150,7 +156,7 @@ app.post("/api/pulls/:owner/:repo/:number/analyze", async (req, res) => {
 
     let stored;
     if (demoProvider) {
-      stored = await fakeAgent(demoProvider, pr, emit);
+      stored = await fakeAgent(demoProvider, pr, emit, mode, sliceThreshold);
     } else {
       stored = await analyzePull({
         provider: p,
@@ -158,6 +164,8 @@ app.post("/api/pulls/:owner/:repo/:number/analyze", async (req, res) => {
         apiKey: config.anthropicKey,
         model: config.model,
         effort: config.effort,
+        mode,
+        sliceThreshold,
         emit: (type, text) => emit(type, text),
       });
     }
@@ -174,10 +182,37 @@ app.get("/api/jobs/:id", (req, res) => {
 });
 
 /** Agente de mentira do modo demo: mostra o fluxo de eventos e devolve o grafo pronto. */
-async function fakeAgent(demo: DemoProvider, pr: Awaited<ReturnType<PullProvider["getPull"]>>, emit: (t: "info" | "tool", s: string) => void) {
+async function fakeAgent(
+  demo: DemoProvider,
+  pr: Awaited<ReturnType<PullProvider["getPull"]>>,
+  emit: (t: "info" | "tool", s: string) => void,
+  mode: AnalyzeMode,
+  threshold: SliceThreshold,
+) {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   emit("info", `Agente iniciado (demo) · ${pr.files.length} arquivos no diff`);
   await sleep(500);
+
+  const wantSlices = mode === "sliced" || (mode === "auto" && shouldSlice(pr.files, threshold));
+  const sliced = wantSlices ? demo.demoSlices(pr.repo, pr.number, pr.files) : null;
+  if (wantSlices && !sliced) emit("info", "Esta PR de demonstração não tem divisão pronta; montando um grafo só");
+
+  if (sliced) {
+    emit("info", mode === "auto" ? "PR grande: dividindo em fatias verticais" : "Dividindo em fatias verticais");
+    await sleep(500);
+    emit("tool", "Lendo patch de " + pr.files[0].path);
+    await sleep(600);
+    const list = sliced.slices ?? [];
+    emit("info", `Divisão recebida: ${list.length} fatias`);
+    for (const [i, s] of list.entries()) {
+      await sleep(450);
+      emit("info", `[${i + 1}/${list.length} ${s.title}] Analisando a fatia`);
+      await sleep(350);
+      emit("info", `[${i + 1}/${list.length} ${s.title}] Grafo recebido: ${s.nodes.length} nós, ${s.edges.length} arestas`);
+    }
+    return { graph: sliced, headSha: pr.headSha, model: "demo", createdAt: new Date().toISOString() };
+  }
+
   emit("tool", "Lendo patch de " + pr.files[0].path);
   await sleep(500);
   emit("tool", "Buscando “routes”");

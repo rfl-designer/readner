@@ -1,5 +1,5 @@
 import type {
-  AnalysisJob, PullDetail, PullSummary, RepoListing, ReviewComment, StatusInfo, StoredGraph, SubmitReviewRequest,
+  AnalysisJob, AnalyzeMode, PullDetail, PullSummary, RepoListing, ReviewComment, StatusInfo, StoredGraph, SubmitReviewRequest,
 } from "@shared/types";
 
 export class ApiError extends Error {
@@ -42,7 +42,8 @@ export const api = {
       (r) => r.content,
     ),
   graph: (repo: string, n: number) => call<{ stored: StoredGraph | null }>(`/api/pulls/${enc(repo)}/${n}/graph`).then((r) => r.stored),
-  analyze: (repo: string, n: number) => call<{ jobId: string }>(`/api/pulls/${enc(repo)}/${n}/analyze`, body({})),
+  analyze: (repo: string, n: number, mode: AnalyzeMode = "auto") =>
+    call<{ jobId: string }>(`/api/pulls/${enc(repo)}/${n}/analyze`, body({ mode })),
   job: (id: string) => call<AnalysisJob>(`/api/jobs/${id}`),
   review: (repo: string, n: number, req: SubmitReviewRequest) => call<{ url: string }>(`/api/pulls/${enc(repo)}/${n}/review`, body(req)),
   reply: (repo: string, n: number, commentId: number, text: string) =>

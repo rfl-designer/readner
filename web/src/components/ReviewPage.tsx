@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, FileDiff, GitBranch, Loader2, Network, RefreshCw, Send, Sparkles, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, FileDiff, GitBranch, Layers, Loader2, Network, RefreshCw, Send, Sparkles, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AnalysisJob, PullDetail } from "@shared/types";
+import { isSliced, sliceCoverage, sliceList, sliceView } from "@shared/slices";
+import type { AnalysisJob, AnalyzeMode, PullDetail } from "@shared/types";
 import { Avatar } from "../App";
 import { api } from "../lib/api";
 import { DraftsProvider, useDrafts } from "../lib/drafts";
@@ -9,6 +10,7 @@ import { RISK_META } from "../lib/kinds";
 import type { Direction } from "../lib/layout";
 import { GraphCanvas, type NodeStats } from "./GraphCanvas";
 import { NodePanel, type PanelTarget } from "./NodePanel";
+import { SliceBar } from "./SliceBar";
 import { SubmitReviewDialog } from "./SubmitReviewDialog";
 
 const ALL = "__all__";
@@ -38,7 +40,7 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
   });
 
   const analyze = useMutation({
-    mutationFn: () => api.analyze(repo, number),
+    mutationFn: (mode?: AnalyzeMode) => api.analyze(repo, number, mode),
     onSuccess: ({ jobId }) => {
       setStartError(null);
       setJobId(jobId);
@@ -67,9 +69,13 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
   const running = analyze.isPending || (!!jobId && (!job.data || job.data.status === "running"));
   const jobError = job.data?.status === "error" ? job.data.error : null;
   const graph = stored.data?.graph ?? null;
+  const sliced = !!graph && isSliced(graph);
+  // "Regenerar" mantém o tipo de grafo atual. A primeira análise deixa o servidor decidir.
+  const regenMode: AnalyzeMode = !graph ? "auto" : sliced ? "sliced" : "single";
   const stale = !!graph && !!pr.data && stored.data!.headSha !== pr.data.headSha;
 
   const [selected, setSelected] = useState<string | null>(null);
+  const [sliceId, setSliceId] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
   const [dir, setDir] = useState<Direction>("LR");
   const [width, setWidth] = useState(() => Number(localStorage.getItem("readner:panel-w")) || 620);
@@ -78,6 +84,24 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
   const [overviewOpen, setOverviewOpen] = useState(true);
 
   useEffect(() => localStorage.setItem("readner:panel-w", String(width)), [width]);
+  // Grafo novo: volta para a primeira fatia.
+  useEffect(() => {
+    setSliceId(null);
+    setSelected((s) => (s === ALL ? s : null));
+  }, [stored.data?.createdAt]);
+  const slices = useMemo(() => (graph && sliced ? sliceList(graph) : []), [graph, sliced]);
+  const activeSlice = slices.find((s) => s.id === sliceId) ?? slices[0] ?? null;
+  const view = useMemo(() => (graph ? sliceView(graph, activeSlice?.id ?? null) : null), [graph, activeSlice]);
+  const coverage = useMemo(
+    () => (graph && sliced && pr.data ? sliceCoverage(graph, new Set(pr.data.files.map((f) => f.path))) : null),
+    [graph, sliced, pr.data],
+  );
+  const pickSlice = (id: string) => {
+    if (id === activeSlice?.id) return;
+    setSliceId(id);
+    setMaximized(false);
+    setSelected((s) => (s === ALL ? s : null));
+  };
   useEffect(() => {
     if (selected) setOverviewOpen(false);
   }, [selected]);
@@ -95,9 +119,9 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
 
   const stats = useMemo(() => {
     const m = new Map<string, NodeStats>();
-    if (!graph || !pr.data) return m;
+    if (!view || !pr.data) return m;
     const files = new Map(pr.data.files.map((f) => [f.path, f]));
-    for (const n of graph.nodes) {
+    for (const n of view.nodes) {
       let additions = 0, deletions = 0, comments = 0, count = 0;
       for (const nf of n.files) {
         const f = files.get(nf.path);
@@ -112,14 +136,14 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
       m.set(n.id, { files: count, additions, deletions, comments });
     }
     return m;
-  }, [graph, pr.data, drafts]);
+  }, [view, pr.data, drafts]);
 
   const target: PanelTarget | null = useMemo(() => {
     if (!selected || !pr.data) return null;
     if (selected === ALL) return { title: "Todos os arquivos", subtitle: `${pr.data.files.length} no diff`, files: pr.data.files.map((f) => f.path) };
-    const n = graph?.nodes.find((x) => x.id === selected);
+    const n = view?.nodes.find((x) => x.id === selected);
     return n ? { title: n.label, subtitle: n.symbol, node: n, files: n.files.map((f) => f.path) } : null;
-  }, [selected, graph, pr.data]);
+  }, [selected, view, pr.data]);
 
   if (pr.isLoading) return <div className="center-screen muted"><Loader2 className="spin" size={18} /> Carregando PR…</div>;
   if (pr.isError) {
@@ -134,7 +158,7 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
     );
   }
   const p = pr.data!;
-  const counts = graph ? riskCounts(graph.nodes.flatMap((n) => n.notes.map((x) => x.severity))) : null;
+  const counts = view ? riskCounts(view.nodes.flatMap((n) => n.notes.map((x) => x.severity))) : null;
 
   return (
     <div className="review">
@@ -156,12 +180,24 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
         <div className="review-actions">
           <a className="btn" href={p.url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> GitHub</a>
           <button className={`btn${selected === ALL ? " btn-on" : ""}`} onClick={() => setSelected(selected === ALL ? null : ALL)}><FileDiff size={14} /> Todos os arquivos</button>
-          <button className="btn" disabled={running || !anthropicOk} onClick={() => analyze.mutate()} title="Roda o agente de novo. Usa a API da Anthropic.">
+          <button className="btn" disabled={running || !anthropicOk} onClick={() => analyze.mutate(regenMode)} title="Roda o agente de novo. Usa a API da Anthropic.">
             <RefreshCw size={14} className={running ? "spin" : ""} /> {graph ? "Regenerar grafo" : "Gerar grafo"}
           </button>
+          {graph && (
+            <button
+              className="btn"
+              disabled={running || !anthropicOk}
+              onClick={() => analyze.mutate(sliced ? "single" : "sliced")}
+              title={sliced ? "Junta tudo em um grafo só. Roda o agente de novo." : "Divide a PR em fatias verticais, cada uma com o seu grafo. Roda o agente de novo."}
+            >
+              <Layers size={14} /> {sliced ? "Grafo único" : "Dividir em fatias"}
+            </button>
+          )}
           <button className="btn btn-primary" onClick={() => setDialog(true)}><Send size={14} /> Enviar review{drafts.length > 0 && ` (${drafts.length})`}</button>
         </div>
       </div>
+
+      {sliced && activeSlice && <SliceBar slices={slices} activeId={activeSlice.id} diff={p.files} onSelect={pickSlice} />}
 
       {sentUrl && (
         <div className="banner banner-ok">
@@ -172,7 +208,7 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
       {stale && (
         <div className="banner banner-warn">
           <TriangleAlert size={14} /> A PR recebeu commits depois da análise. O grafo pode estar desatualizado.
-          <button className="link" disabled={running} onClick={() => analyze.mutate()}>Regenerar</button>
+          <button className="link" disabled={running} onClick={() => analyze.mutate(regenMode)}>Regenerar</button>
         </div>
       )}
       {!anthropicOk && !graph && (
@@ -181,9 +217,10 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
 
       <div className="review-body">
         <div className="canvas">
-          {graph && (
+          {view && (
             <GraphCanvas
-              graph={graph}
+              key={`${stored.data!.createdAt}/${activeSlice?.id ?? ""}`}
+              graph={view}
               dir={dir}
               onDirChange={setDir}
               selectedId={selected === ALL ? null : selected}
@@ -193,7 +230,7 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
                 setMaximized(true);
               }}
               stats={stats}
-              storageKey={`${repo}#${number}@${stored.data!.createdAt}`}
+              storageKey={`${repo}#${number}@${stored.data!.createdAt}${activeSlice ? `/${activeSlice.id}` : ""}`}
             />
           )}
 
@@ -201,15 +238,25 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
             <div className="overview">
               <button className="overview-head" onClick={() => setOverviewOpen((o) => !o)}>
                 <Network size={14} />
-                <b>{graph.title || "Resumo"}</b>
+                <b>{activeSlice ? `${slices.indexOf(activeSlice) + 1}/${slices.length} · ${activeSlice.title}` : graph.title || "Resumo"}</b>
                 <span className="spacer" />
                 {overviewOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </button>
               {overviewOpen && (
                 <div className="overview-body">
-                  <p>{graph.overview}</p>
+                  <p>{view!.overview}</p>
+                  {activeSlice?.failed && (
+                    <p className="warn-text small"><TriangleAlert size={12} /> O agente não montou o grafo desta fatia. Os arquivos estão num nó só. Use “Regenerar grafo” para tentar de novo.</p>
+                  )}
+                  {activeSlice && (
+                    <details className="muted small overview-all">
+                      <summary>Sobre a PR inteira</summary>
+                      <p><b>{graph.title}.</b> {graph.overview}</p>
+                    </details>
+                  )}
                   <div className="overview-foot small muted">
-                    <span>{graph.nodes.length} nós · {graph.edges.length} ligações</span>
+                    <span>{view!.nodes.length} nós · {view!.edges.length} ligações</span>
+                    {coverage && <span title="Arquivos que aparecem em mais de uma fatia ficam duplicados nos grafos.">{coverage.files} arquivos · {coverage.shared} em mais de uma fatia</span>}
                     {counts && (["high", "medium", "low"] as const).map((r) => counts[r] > 0 && (
                       <span key={r} style={{ color: RISK_META[r].color }}>{counts[r]} {RISK_META[r].label.toLowerCase()}</span>
                     ))}
@@ -230,7 +277,8 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
               <h2>Sem grafo ainda</h2>
               <p className="muted">O agente lê o diff e monta o caminho da execução. Você pode revisar os arquivos sem esperar.</p>
               <div className="row">
-                <button className="btn btn-primary" disabled={!anthropicOk} onClick={() => analyze.mutate()}>Gerar grafo</button>
+                <button className="btn btn-primary" disabled={!anthropicOk} onClick={() => analyze.mutate("auto")}>Gerar grafo</button>
+                <button className="btn" disabled={!anthropicOk} onClick={() => analyze.mutate("sliced")} title="Para PRs grandes: um grafo por fluxo.">Gerar em fatias</button>
                 <button className="btn" onClick={() => setSelected(ALL)}>Ver todos os arquivos</button>
               </div>
             </div>
