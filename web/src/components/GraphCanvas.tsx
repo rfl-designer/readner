@@ -230,7 +230,7 @@ function Inner({ graph, dir, onDirChange, selectedId, onSelect, onOpen, stats, s
             stroke: color,
             strokeWidth: active ? 2.4 : 1.7,
             opacity: faded ? 0.22 : 1,
-            strokeDasharray: e.kind === "dispatches" ? "6 4" : e.kind === "depends" ? "2 4" : undefined,
+            strokeDasharray: e.kind === "dispatches" ? "6 4" : e.kind === "depends" ? "2 4" : e.kind === "injects" ? "9 3 2 3" : undefined,
           },
           data: { route: layout.routes.get(e.id), moved, dir, text: e.label, active } satisfies RoutedEdgeData,
         };

@@ -55,14 +55,17 @@ class Ensure${Name}Window
 
 namespace App\\Http\\Requests;
 
+use App\\Services\\Ledger;
 use Illuminate\\Foundation\\Http\\FormRequest;
 
 class Store${Name}Request extends FormRequest
 {
-    public function rules(): array
+    public function rules(Ledger $ledger): array
     {
+        $balance = $ledger->balanceFor($this->route('payment'));
+
         return [
-            'amount_cents' => ['required', 'integer', 'min:1'],
+            'amount_cents' => ['required', 'integer', 'min:1', 'max:'.$balance],
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ];
     }
@@ -331,6 +334,11 @@ use Illuminate\\Support\\Facades\\DB;
 
 class Ledger
 {
+    public function balanceFor(Payment $payment): int
+    {
+        return $payment->amount_cents + (int) DB::table('ledger_entries')->where('payment_id', $payment->id)->sum('cents');
+    }
+
     public function record(Payment $payment, string $kind, int $cents): void
     {
         DB::table('ledger_entries')->insert([

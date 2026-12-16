@@ -25,8 +25,8 @@ export function pagamentosGraph(L: (path: string, re: RegExp) => number): RawGra
     nodes.push(
       { id: id("route"), kind: "entrypoint", label: `POST /payments/{payment}/${m.plural}`, summary: `Rota nova, protegida por \`auth:sanctum\` e pelo middleware \`ensure.${m.name}.window\`.`, changed: true, files: [{ path: `routes/api/${m.plural}.php` }], notes: [] },
       { id: id("mw"), kind: "middleware", label: `Ensure${N}Window`, symbol: `Ensure${N}Window::handle`, summary: `Recusa com 422 quando o pagamento passou do prazo (${m.window}). O prazo vem de \`config/payments.php\`.`, changed: true, files: [{ path: `app/Http/Middleware/Ensure${N}Window.php` }, { path: "config/payments.php" }], notes: [] },
-      { id: id("req"), kind: "request", label: `Store${N}Request`, summary: "Valida `amount_cents` e `reason`.", changed: true, files: [{ path: `app/Http/Requests/Store${N}Request.php` }], notes: m.key === "ref" ? [{ severity: "medium", text: "Não há teto para `amount_cents`. Um valor maior que o do pagamento passa pela validação.", path: `app/Http/Requests/Store${N}Request.php`, line: L(`app/Http/Requests/Store${N}Request.php`, /amount_cents/) }] : [] },
-      { id: id("ctrl"), kind: "controller", label: `${N}Controller`, symbol: `${N}Controller::store`, summary: `Delega ao \`${N}Service\` e devolve \`${N}Resource\`.`, changed: true, files: [{ path: `app/Http/Controllers/${N}Controller.php` }, { path: `app/Http/Resources/${N}Resource.php` }], notes: [] },
+      { id: id("req"), kind: "request", label: `Store${N}Request`, symbol: `Store${N}Request::rules`, summary: "Valida `amount_cents` e `reason`. Recebe o `Ledger` no método `rules()` para limitar o valor ao saldo do pagamento.", changed: true, files: [{ path: `app/Http/Requests/Store${N}Request.php` }], notes: [{ severity: "medium", text: "O saldo é lido na validação e o serviço grava depois, sem lock. Dois pedidos ao mesmo tempo passam pelo `max` e somam mais que o saldo.", path: `app/Http/Requests/Store${N}Request.php`, line: L(`app/Http/Requests/Store${N}Request.php`, /balanceFor/) }] },
+      { id: id("ctrl"), kind: "controller", label: `${N}Controller`, symbol: `${N}Controller::store`, summary: `Recebe o \`Store${N}Request\` no método e o \`${N}Service\` no construtor. Delega ao serviço e devolve \`${N}Resource\`.`, changed: true, files: [{ path: `app/Http/Controllers/${N}Controller.php` }, { path: `app/Http/Resources/${N}Resource.php` }], notes: [] },
       { id: id("svc"), kind: "service", label: `${N}Service`, symbol: `${N}Service::open`, summary: "Cria o registro, marca o pagamento, lança no livro-razão e dispara o evento, tudo em transação.", changed: true, files: [{ path: svc }], notes: [{ severity: "high", text: "O evento é disparado dentro da transação. O webhook pode sair antes do commit e referenciar um registro que ainda não existe. Dispare após `DB::transaction`.", path: svc, line: L(svc, /::dispatch/) }, ...(m.key === "ref" ? [{ severity: "medium" as const, text: "Dois pedidos ao mesmo tempo passam sem lock e podem somar mais que o valor do pagamento.", path: svc, line: L(svc, /::create/) }] : [])] },
       { id: id("model"), kind: "model", label: N, summary: `Modelo \`${N}\` com relação para \`Payment\`.`, changed: true, files: [{ path: `app/Models/${N}.php` }], notes: [] },
       { id: id("mig"), kind: "database", label: `${m.plural} (tabela)`, summary: `Cria a tabela \`${m.plural}\` com índice em \`status\`.`, changed: true, files: [{ path: `database/migrations/2026_12_1${MODULES.indexOf(m) + 1}_000000_create_${m.plural}_table.php` }], notes: [] },
@@ -37,13 +37,15 @@ export function pagamentosGraph(L: (path: string, re: RegExp) => number): RawGra
     );
     edges.push(
       { source: id("route"), target: id("mw"), label: "passa por", kind: "calls" },
-      { source: id("mw"), target: id("req"), label: "valida", kind: "calls" },
-      { source: id("req"), target: id("ctrl"), kind: "calls" },
-      { source: id("ctrl"), target: id("svc"), label: "open()", kind: "calls" },
+      { source: id("mw"), target: id("ctrl"), label: "chama", kind: "calls" },
+      { source: id("req"), target: id("ctrl"), label: "injeta no método", kind: "injects" },
+      { source: id("svc"), target: id("ctrl"), label: "injeta no construtor", kind: "injects" },
+      // O Ledger é injetado no FormRequest e no serviço, mas não no controller.
+      { source: "ledger", target: id("req"), label: "injeta no método", kind: "injects" },
+      { source: "ledger", target: id("svc"), label: "injeta no construtor", kind: "injects" },
       { source: id("svc"), target: id("model"), label: "create()", kind: "writes" },
       { source: id("model"), target: id("mig"), label: "tabela", kind: "depends" },
       { source: id("svc"), target: "payment", label: "markAs()", kind: "writes" },
-      { source: id("svc"), target: "ledger", label: "record()", kind: "calls" },
       { source: id("svc"), target: id("evt"), label: "dispara", kind: "dispatches" },
       { source: id("evt"), target: id("lst"), kind: "dispatches" },
       { source: id("lst"), target: id("job"), label: "dispatch + delay", kind: "dispatches" },
@@ -53,7 +55,7 @@ export function pagamentosGraph(L: (path: string, re: RegExp) => number): RawGra
 
   nodes.push(
     { id: "payment", kind: "model", label: "Payment", symbol: "Payment::markAs", summary: "Novo método `markAs()`, usado pelos três serviços.", changed: true, files: [{ path: "app/Models/Payment.php" }], notes: [{ severity: "medium", text: "`forceFill` ignora `$fillable`. Restrinja `$status` a uma lista de valores conhecidos.", path: "app/Models/Payment.php", line: L("app/Models/Payment.php", /forceFill/) }] },
-    { id: "ledger", kind: "service", label: "Ledger", symbol: "Ledger::record", summary: "Grava lançamentos em `ledger_entries`. Novo e compartilhado pelos três fluxos.", changed: true, files: [{ path: "app/Services/Ledger.php" }], notes: [{ severity: "high", text: "Não há chave de idempotência. Um retry da requisição grava o mesmo lançamento duas vezes.", path: "app/Services/Ledger.php", line: L("app/Services/Ledger.php", /insert/) }] },
+    { id: "ledger", kind: "service", label: "Ledger", symbol: "Ledger::record", summary: "Grava lançamentos em `ledger_entries` e calcula o saldo. Novo e compartilhado pelos três fluxos. É injetado nos `Store*Request` e nos serviços.", changed: true, files: [{ path: "app/Services/Ledger.php" }], notes: [{ severity: "high", text: "Não há chave de idempotência. Um retry da requisição grava o mesmo lançamento duas vezes.", path: "app/Services/Ledger.php", line: L("app/Services/Ledger.php", /insert/) }] },
   );
 
   return {

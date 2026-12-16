@@ -49,7 +49,8 @@ export interface GraphNode {
   notes: ReviewNote[];
 }
 
-export type EdgeKind = "calls" | "dispatches" | "reads" | "writes" | "renders" | "depends";
+/** "injects": a origem é uma dependência injetada no destino (a seta vai da dependência para quem a recebe). */
+export type EdgeKind = "calls" | "dispatches" | "reads" | "writes" | "renders" | "depends" | "injects";
 
 export interface GraphEdge {
   id: string;

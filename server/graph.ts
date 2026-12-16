@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NODE_KINDS, type PrGraph, type PullFile, type GraphNode, type GraphEdge } from "../shared/types.js";
 
 const RiskSchema = z.enum(["low", "medium", "high"]);
-const EdgeKindSchema = z.enum(["calls", "dispatches", "reads", "writes", "renders", "depends"]);
+const EdgeKindSchema = z.enum(["calls", "dispatches", "reads", "writes", "renders", "depends", "injects"]);
 
 const NodeSchema = z.object({
   id: z.string().min(1),
@@ -114,8 +114,8 @@ export const SUBMIT_GRAPH_INPUT_SCHEMA = {
         properties: {
           source: { type: "string", description: "id do nó de origem" },
           target: { type: "string", description: "id do nó de destino" },
-          label: { type: "string", description: "Texto curto, por exemplo 'chama' ou 'dispara OrderCancelled'." },
-          kind: { type: "string", enum: ["calls", "dispatches", "reads", "writes", "renders", "depends"] },
+          label: { type: "string", description: "Texto curto, por exemplo 'chama', 'dispara OrderCancelled' ou 'injeta no construtor'." },
+          kind: { type: "string", enum: ["calls", "dispatches", "reads", "writes", "renders", "depends", "injects"] },
         },
         required: ["source", "target"],
       },

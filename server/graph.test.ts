@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RawGraphSchema, normalizeGraph } from "./graph.js";
+import { SYSTEM_PROMPT } from "./agent/prompt.js";
 import type { PullFile } from "../shared/types.js";
 
 const file = (path: string): PullFile => ({ path, status: "modified", additions: 1, deletions: 0, patch: "@@ -1 +1 @@\n-a\n+b" });
@@ -26,5 +27,27 @@ describe("normalizeGraph", () => {
     expect(g.nodes[1].changed).toBe(false); // ctx.php não está no diff
     expect(g.edges).toHaveLength(1);
     expect(g.nodes[2].files[0].path).toBe("b.php");
+  });
+
+  it("mantém o tipo de ligação de injeção de dependência", () => {
+    const raw = RawGraphSchema.parse({
+      nodes: [
+        { id: "svc", kind: "service", label: "Service", files: [{ path: "s.php" }] },
+        { id: "req", kind: "request", label: "Request", files: [{ path: "r.php" }] },
+        { id: "ctrl", kind: "controller", label: "Controller", files: [{ path: "c.php" }] },
+      ],
+      edges: [
+        { source: "svc", target: "req", kind: "injects", label: "injeta no método" },
+        { source: "req", target: "ctrl", kind: "injects" },
+      ],
+    });
+    const g = normalizeGraph(raw, [file("s.php"), file("r.php"), file("c.php")]);
+    expect(g.edges.map((e) => `${e.source}->${e.target}:${e.kind}`)).toEqual(["svc->req:injects", "req->ctrl:injects"]);
+  });
+
+  it("o prompt do agente traz a regra de injeção de dependência", () => {
+    expect(SYSTEM_PROMPT).toContain('kind="injects"');
+    expect(SYSTEM_PROMPT).toContain("Service → FormRequest → Controller");
+    expect(SYSTEM_PROMPT).toContain("NÃO ligue esse Service ao controller");
   });
 });
