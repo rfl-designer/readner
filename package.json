@@ -1,0 +1,47 @@
+{
+  "name": "readner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Revisão de pull requests com grafo de fluxo gerado por IA (Anthropic).",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "tsx watch server/index.ts",
+    "dev:web": "vite",
+    "demo": "DEMO=1 npm run dev",
+    "build": "vite build",
+    "start": "tsx server/index.ts",
+    "start:demo": "DEMO=1 tsx server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@dagrejs/dagre": "^3.1.5",
+    "@tanstack/react-query": "^5.108.7",
+    "@xyflow/react": "^13.1.0",
+    "diff": "^9.0.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "highlight.js": "^11.13.0",
+    "lucide-react": "^1.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

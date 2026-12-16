@@ -1,0 +1,100 @@
+# Readner
+
+Revise pull requests por um **grafo de fluxo**, não por uma lista de arquivos.
+
+1. Você escolhe os repositórios.
+2. O Readner lista as PRs abertas deles.
+3. Ao abrir uma PR, um agente da Anthropic lê o diff e monta o grafo: da entrada (rota, comando, tela) até o efeito (banco, fila, API externa).
+4. Você clica em um nó, vê o diff, expande o contexto e comenta nas linhas.
+5. Você envia tudo ao GitHub como uma review.
+
+## Começar rápido (modo demo)
+
+O modo demo usa PRs fictícias. Ele não precisa de chaves e não envia nada para fora.
+
+```bash
+npm install
+npm run demo
+```
+
+Abra <http://localhost:5173>.
+
+## Usar com seus repositórios
+
+```bash
+cp .env.example .env
+```
+
+Preencha o `.env`:
+
+| Variável | Para que serve |
+| --- | --- |
+| `GITHUB_TOKEN` | Ler PRs e enviar reviews. |
+| `ANTHROPIC_API_KEY` | Rodar o agente que gera o grafo. |
+| `ANTHROPIC_MODEL` | Opcional. Padrão: `claude-opus-5-5`. |
+| `ANTHROPIC_EFFORT` | Opcional. `low`, `medium`, `high`, `xhigh` ou `max`. Padrão: `high`. |
+
+**Token do GitHub.** Use um token clássico com o escopo `repo`.
+Em um token fine-grained, dê estas permissões: *Pull requests* (leitura e escrita), *Contents* (leitura) e *Metadata* (leitura).
+
+Depois rode:
+
+```bash
+npm run dev      # desenvolvimento: API em :3001, interface em :5173
+```
+
+Ou, para uso diário:
+
+```bash
+npm run build
+npm start        # tudo em http://localhost:3001
+```
+
+## Como usar
+
+- **Repositórios.** Clique em *Repositórios* e marque os que quer acompanhar. A escolha fica salva em `data/`.
+- **Grafo.** Ao abrir uma PR sem grafo, o agente começa sozinho. O progresso aparece na tela. O grafo fica salvo, então abrir a PR de novo não gasta API. Use *Regenerar grafo* para repetir.
+- **Nó.** Clique para abrir o diff dos arquivos dele. Clique duas vezes (ou no ícone de expandir) para tela cheia. Arraste a borda do painel para mudar a largura. `Esc` fecha.
+- **Notas do agente.** Cada nó pode ter pontos de atenção (risco alto, médio ou baixo). Clique no `arquivo:linha` para ir direto ao trecho.
+- **Contexto.** Nós tracejados não mudaram na PR. O agente os incluiu porque fazem parte do caminho.
+- **Expandir o diff.** Os botões entre os blocos mostram as linhas ocultas, 20 por vez, ou todas.
+- **Comentar.** Passe o mouse sobre o número da linha e clique em **+**. O comentário fica *pendente* no seu navegador.
+- **Enviar.** Clique em *Enviar review*. Escolha *Comentar*, *Aprovar* ou *Pedir alterações*. Todos os pendentes seguem juntos, em uma review só.
+- **Responder.** Em um comentário que já existe no GitHub, clique em *Responder*. A resposta vai na hora.
+- **Todos os arquivos.** Mostra o diff completo, sem passar pelo grafo.
+
+## Como funciona
+
+```
+shared/   tipos e parser de diff (usados pelo servidor e pela interface)
+server/   Express em 127.0.0.1
+  github.ts         cliente da API do GitHub
+  agent/            agente (API de mensagens, laço de ferramentas)
+  graph.ts          schema e normalização do grafo
+  demo/             PRs fictícias do modo demo
+web/      React + Vite + React Flow (grafo) + dagre (layout)
+```
+
+**Agente.** O servidor envia ao Claude a lista de arquivos e os patches. O Claude pode chamar:
+`read_file`, `list_directory`, `search_code` e `read_diff` para entender o contexto. Ao final ele chama `submit_graph`.
+O servidor valida o grafo. Ele remove ligações inválidas e cria um nó "Outros arquivos" para qualquer arquivo do diff que o modelo esqueceu.
+Os resultados das ferramentas são somente leitura.
+
+**Segurança.**
+- Os tokens ficam só no servidor. O navegador nunca os vê.
+- O servidor escuta só em `127.0.0.1`. Pedidos que alteram dados com `Origin` de fora de `localhost` são recusados.
+- O texto da PR (título, descrição, código) é tratado como dado não confiável no prompt do agente.
+
+## Testes
+
+```bash
+npm test           # parser de diff, grafo, linhas ocultas, agente (com API falsa)
+npm run typecheck
+```
+
+## Limites conhecidos
+
+- O GitHub só aceita comentário em linhas que aparecem no diff. Nas linhas de contexto que você expande, o botão **+** não aparece.
+- Arquivos binários ou muito grandes não trazem patch na API do GitHub. Eles aparecem sem diff.
+- `search_code` usa o índice do GitHub, que olha só o branch padrão e pode estar atrasado.
+- Comentários de várias linhas não são suportados ainda.
