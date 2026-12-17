@@ -19,7 +19,7 @@ export function App() {
     return (
       <Setup
         title="Não consegui falar com o servidor"
-        problems={[`O servidor local não respondeu: ${(status.error as Error).message}. Rode \`npm run dev\` e recarregue a página.`]}
+        problems={[`O servidor não respondeu: ${(status.error as Error).message}. Em desenvolvimento, rode \`npm run dev\`. Num servidor (Forge), veja o log do daemon: se ele reinicia sem parar, a causa costuma estar nas primeiras linhas.`]}
       />
     );
   }

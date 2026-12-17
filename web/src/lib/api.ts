@@ -14,7 +14,11 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     headers: init?.body ? { "Content-Type": "application/json", ...init.headers } : init?.headers,
   });
   if (!res.ok) {
-    let message = res.statusText;
+    // Em HTTP/2 (Nginx com SSL) o statusText vem vazio. Sem corpo JSON, a mensagem ficaria em branco.
+    let message = res.statusText || `HTTP ${res.status}`;
+    if ([502, 503, 504].includes(res.status)) {
+      message = `HTTP ${res.status}: o Nginx não achou o servidor Node. Ele caiu ou não subiu. Veja o log do daemon.`;
+    }
     try {
       message = ((await res.json()) as { error?: string }).error ?? message;
     } catch {
