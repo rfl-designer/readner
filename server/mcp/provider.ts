@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { Response } from "express";
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
 import {
-  InvalidClientMetadataError, InvalidGrantError, InvalidScopeError, InvalidTargetError, InvalidTokenError,
+  InvalidClientMetadataError, InvalidGrantError, InvalidRequestError, InvalidScopeError, InvalidTargetError, InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { AuthorizationParams, OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
@@ -38,6 +38,8 @@ export interface ProviderOptions {
   allowedRedirects?: string[];
   /** Se o autenticador (TOTP) estiver ativado, ele substitui o código do terminal. */
   totp?: TotpStore;
+  /** Recusa pedidos de conexão enquanto o autenticador não estiver cadastrado. Usado no modo remoto. */
+  requireTotp?: boolean;
   /** Saída para o terminal do servidor. É o único lugar onde o código de aprovação aparece. */
   log: (msg: string) => void;
   now?: () => number;
@@ -179,6 +181,10 @@ export class ReadnerAuthProvider implements OAuthServerProvider {
     while (this.pending.size >= MAX_PENDING) this.pending.delete(this.pending.keys().next().value as string);
 
     const method = (await this.o.totp?.enrolled()) ? "totp" : "terminal";
+    if (this.o.requireTotp && method !== "totp") {
+      this.o.log("\n[readner] Pedido de conexão recusado: o autenticador não está cadastrado. Rode `npm run mfa -- setup` neste servidor.\n");
+      throw new InvalidRequestError("O servidor exige app autenticador e ele ainda não foi cadastrado. Peça ao dono para rodar `npm run mfa -- setup`.");
+    }
     const code = method === "terminal" ? newPairingCode() : "";
     const id = crypto.randomBytes(16).toString("base64url");
     const name = safeName(client.client_name);

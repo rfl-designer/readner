@@ -139,7 +139,81 @@ Com o autenticador ativo, o terminal não mostra mais código nenhum. Cada códi
 | Texto da PR com ordens ao agente | Todo conteúdo de PR sai marcado como dado não confiável. |
 | Rastro | Registro de auditoria (`data/auth/audit.log`) sem tokens, códigos nem conteúdo de PR. |
 
-**Limites desta versão.** O uso é **só local**. A interface e a API do Readner não têm login próprio: quem alcança a porta controla o app. Para acesso remoto, ponha um proxy HTTPS na frente e defina `READNER_PUBLIC_URL`, `READNER_ALLOWED_HOSTS` e `READNER_MCP_REDIRECTS` (veja `.env.example`). Faça isso só depois de proteger a interface também.
+**Uso local ou remoto.** Na sua máquina, a interface não pede login: ela escuta só em `127.0.0.1`. Para expor na internet, veja **Deploy no Laravel Forge**. Nesse modo, o Readner exige login na interface, HTTPS e autenticador.
+
+## Deploy no Laravel Forge
+
+O Readner é um app Node. No Forge ele roda como **daemon**, com o Nginx na frente. Os nomes dos menus do Forge mudam de vez em quando. Se algo não bater, siga a ideia e adapte.
+
+**1. Servidor.** Node 22 ou mais novo.
+
+**2. Site.** Crie o site com o seu domínio (ex.: `readner.seudominio.com`). Conecte o repositório e a branch `main`. Ative o SSL (Let's Encrypt). O Readner **recusa subir** sem `https://`.
+
+**3. Ambiente (`.env` do site).**
+
+```bash
+GITHUB_TOKEN=...
+ANTHROPIC_API_KEY=...
+PORT=3001
+READNER_PUBLIC_URL=https://readner.seudominio.com
+READNER_UI_USER=readner
+READNER_UI_PASSWORD=uma-senha-longa-com-16-ou-mais-caracteres
+READNER_DATA_DIR=/home/forge/readner-data
+```
+
+- `READNER_UI_PASSWORD` é o login da interface (HTTP Basic). Sem ela, o Readner **não sobe** em modo remoto. Mínimo de 16 caracteres.
+- `READNER_DATA_DIR` fica **fora** da pasta do site. Ali moram os grafos, a seleção de repositórios, os tokens dos agentes e o segredo do autenticador. Crie a pasta e rode `chmod 700` nela. O deploy nunca deve apagá-la.
+- O host de `READNER_PUBLIC_URL` já vale como host permitido e como origem permitida. Não precisa de `READNER_ALLOWED_HOSTS`.
+
+**4. Script de deploy.**
+
+```bash
+cd $FORGE_SITE_PATH
+git pull origin $FORGE_SITE_BRANCH
+npm ci
+npm run build
+```
+
+Não use `--omit=dev`: o build usa o Vite e o servidor usa o `tsx`. Depois do build, reinicie o daemon (passo 5). Você pode pôr o comando `sudo -S supervisorctl restart daemon-NUMERO:*` no fim do script. O nome exato aparece na tela de Daemons. Ou reinicie pelo botão do daemon.
+
+**5. Daemon.** Em *Daemons*, crie um com o comando `npm start`, no diretório do site, com o usuário `forge`.
+
+**6. Nginx.** O Readner escuta só em `127.0.0.1:3001`. Troque o bloco `location /` do site por:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3001;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_read_timeout 300s;
+}
+```
+
+Mantenha o `Host`. O Readner recusa `Host` desconhecido. O `X-Forwarded-For` faz os limites de taxa verem o IP real.
+
+**7. Autenticador (obrigatório em modo remoto).** Por SSH, na pasta do site:
+
+```bash
+npm run mfa -- setup
+```
+
+Escaneie o QR code. Sem o autenticador cadastrado, nenhum agente consegue pedir conexão. Depois, no agente:
+
+```bash
+claude mcp add --transport http readner https://readner.seudominio.com/mcp
+```
+
+**Como a proteção funciona em modo remoto.**
+
+| Rota | Proteção |
+| --- | --- |
+| Página, `/api/*` e todo o resto | Login HTTP Basic. 10 senhas erradas em 15 min bloqueiam o IP. |
+| `/mcp`, `/token`, `/register`, `/revoke`, `/authorize`, `/.well-known/*` | Abertas ao agente, que usa OAuth 2.1 com PKCE. Quem aprova é você, com login da interface **e** código do autenticador. |
+
+Também valem em modo remoto: HSTS, recusa de `Host` e `Origin` desconhecidos, e confiança em 1 proxy (o Nginx).
+
+**Limites.** A senha da interface é única e compartilhada. Não há conta por usuário. Faça backup de `READNER_DATA_DIR`. Se perder o segredo do autenticador, rode `npm run mfa -- reset` e `npm run mfa -- setup` de novo.
 
 ## Testes
 

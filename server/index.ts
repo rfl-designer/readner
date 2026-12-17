@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { AnalyzeMode, StatusInfo, PullSummary } from "../shared/types.js";
 import { analyzePull } from "./agent/analyze.js";
-import { config } from "./config.js";
+import { config, remote } from "./config.js";
 import { DemoProvider } from "./demo/index.js";
 import { GitHubProvider } from "./github.js";
 import { RawGraphSchema, normalizeGraph } from "./graph.js";
@@ -12,16 +12,39 @@ import { getJob, startJob } from "./jobs.js";
 import { HttpError, type PullProvider } from "./provider.js";
 import { shouldSlice, type SliceThreshold } from "./slices.js";
 import { mountMcp } from "./mcp/index.js";
+import { uiAuth } from "./uiAuth.js";
 import { dataRoot, getGraph, getSelection, graphIndex, graphKey, isRepoName, saveGraph, setSelection } from "./store.js";
 
 const demoProvider = config.demo ? new DemoProvider() : null;
 const provider: PullProvider | null = demoProvider ?? (config.githubToken ? new GitHubProvider(config.githubToken) : null);
 
+// Exposto na internet sem login, qualquer um usaria o seu token do GitHub e a sua chave da Anthropic. Por isso o servidor não sobe assim.
+if (remote) {
+  if (config.uiPassword.length < 16) {
+    console.error("READNER_PUBLIC_URL aponta para fora desta máquina. Defina READNER_UI_PASSWORD com pelo menos 16 caracteres (e, se quiser, READNER_UI_USER).");
+    process.exit(1);
+  }
+  if (!config.publicUrl.startsWith("https://")) {
+    console.error("READNER_PUBLIC_URL precisa usar https:// quando o Readner fica exposto.");
+    process.exit(1);
+  }
+}
+
 const app = express();
 app.disable("x-powered-by");
+// Atrás do Nginx do Forge, o IP real vem em X-Forwarded-For. Sem isso, todo mundo teria o IP 127.0.0.1 nos limites de taxa.
+if (remote) app.set("trust proxy", 1);
+if (remote) {
+  app.use((_req, res, next) => {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    next();
+  });
+  app.use(uiAuth(config.uiUser, config.uiPassword));
+}
 app.use(express.json({ limit: "1mb" }));
 
-// O servidor guarda tokens e escreve no GitHub. Só aceita escrita vinda de páginas locais.
+// O servidor guarda tokens e escreve no GitHub. Só aceita escrita vinda de páginas locais ou do domínio configurado.
+const originHosts = new Set(["localhost", "127.0.0.1", "[::1]", "::1", ...(config.publicUrl ? [new URL(config.publicUrl).hostname] : [])]);
 app.use((req, res, next) => {
   if (req.method === "GET" || req.method === "HEAD") return next();
   const origin = req.headers.origin;
@@ -32,7 +55,7 @@ app.use((req, res, next) => {
     } catch {
       /* origem inválida */
     }
-    if (!["localhost", "127.0.0.1", "[::1]", "::1"].includes(host)) {
+    if (![...originHosts].includes(host)) {
       return res.status(403).json({ error: "Origem não permitida." });
     }
   }
@@ -48,6 +71,7 @@ mountMcp(app, {
   deps: { provider, getSelection, getGraph, saveGraph },
   allowedHosts: [...config.allowedHosts, issuerUrl.hostname],
   allowedRedirects: config.mcpRedirects,
+  requireTotp: remote,
 });
 
 function need(): PullProvider {

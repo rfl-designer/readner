@@ -18,5 +18,20 @@ export const config = {
   allowedHosts: (env.READNER_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
   /** URLs https de retorno (redirect_uri) aceitas além do loopback. Comparação exata. */
   mcpRedirects: (env.READNER_MCP_REDIRECTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
+  /** Login da interface (HTTP Basic). Obrigatório quando o Readner fica exposto (READNER_PUBLIC_URL fora do loopback). */
+  uiUser: env.READNER_UI_USER?.trim() || "readner",
+  uiPassword: env.READNER_UI_PASSWORD ?? "",
   dataDir: env.READNER_DATA_DIR?.trim() || "data",
 };
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/** Modo remoto: a URL pública aponta para fora desta máquina. */
+export const remote = (() => {
+  if (!config.publicUrl) return false;
+  try {
+    return !LOOPBACK.has(new URL(config.publicUrl).hostname);
+  } catch {
+    throw new Error("READNER_PUBLIC_URL não é uma URL válida.");
+  }
+})();

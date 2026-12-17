@@ -24,6 +24,8 @@ export interface MountOptions {
   allowedRedirects?: string[];
   log?: (msg: string) => void;
   now?: () => number;
+  /** Exige o app autenticador. Sem ele cadastrado, nenhum agente consegue pedir conexão. */
+  requireTotp?: boolean;
   /** Registros de cliente por hora e por IP. Padrão: 20. */
   registerLimitPerHour?: number;
 }
@@ -63,6 +65,7 @@ export function mountMcp(app: Express, o: MountOptions) {
     uiUrl: o.issuerUrl.origin,
     allowedRedirects: o.allowedRedirects,
     totp,
+    requireTotp: o.requireTotp,
     log,
     now: o.now,
   });
