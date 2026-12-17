@@ -232,6 +232,8 @@ export interface ConnectView {
   scopes: { name: string; description: string }[];
   expiresAt: number;
   attemptsLeft: number;
+  /** "totp": app autenticador. "terminal": código impresso no terminal do servidor. */
+  method: "terminal" | "totp";
 }
 
 export interface AgentGrantView {
@@ -253,4 +255,6 @@ export interface AgentsInfo {
   grants: AgentGrantView[];
   audit: AgentAuditEntry[];
   mcpUrl: string;
+  /** true quando o app autenticador está ativado. */
+  mfa: boolean;
 }

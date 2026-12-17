@@ -9,6 +9,7 @@ const EVENTS: Record<string, string> = {
   connect_approved: "Conexão aprovada",
   connect_denied: "Conexão negada",
   connect_code_wrong: "Código de aprovação errado",
+  connect_locked: "ALERTA: aprovações bloqueadas por tentativas erradas",
   token_issued: "Acesso concedido",
   token_refreshed: "Acesso renovado",
   token_revoked: "Acesso revogado",
@@ -46,7 +47,16 @@ export function AgentsDialog({ onClose }: { onClose: () => void }) {
               <section>
                 <h3>Como conectar</h3>
                 <p className="muted small">
-                  Rode o comando abaixo no agente. Na primeira vez, o agente abre uma página para você aprovar. O código de aprovação aparece no terminal onde o Readner roda.
+                  Rode o comando abaixo no agente. Na primeira vez, o agente abre uma página para você aprovar. {info.data.mfa
+                    ? "Para aprovar, use o código do seu app autenticador."
+                    : "O código de aprovação aparece no terminal onde o Readner roda."}
+                </p>
+                <p className={info.data.mfa ? "ok-text small" : "muted small"}>
+                  {info.data.mfa ? (
+                    "Autenticador: ativo."
+                  ) : (
+                    <>Autenticador: inativo. Para usar o Google Authenticator ou similar, rode <code>npm run mfa -- setup</code> no terminal.</>
+                  )}
                 </p>
                 <div className="codebox">
                   <code>{command}</code>

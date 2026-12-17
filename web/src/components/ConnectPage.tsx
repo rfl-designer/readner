@@ -55,7 +55,8 @@ export function ConnectPage({ id }: { id: string }) {
     );
   }
 
-  const codeOk = /^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(code.trim());
+  const totp = v.method === "totp";
+  const codeOk = totp ? /^\d{3}\s?\d{3}$/.test(code.trim()) : /^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(code.trim());
   const error = (approve.error ?? deny.error) as Error | null;
 
   return (
@@ -96,21 +97,26 @@ export function ConnectPage({ id }: { id: string }) {
         </p>
 
         <label className="connect-code">
-          <span>Código de aprovação</span>
+          <span>{totp ? "Código do app autenticador" : "Código de aprovação"}</span>
           <input
             autoFocus
             autoComplete="off"
             spellCheck={false}
-            inputMode="text"
-            maxLength={9}
-            placeholder="ABCD-EFGH"
+            inputMode={totp ? "numeric" : "text"}
+            maxLength={totp ? 7 : 9}
+            placeholder={totp ? "123 456" : "ABCD-EFGH"}
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            onChange={(e) => setCode(totp ? e.target.value.replace(/[^\d\s]/g, "") : e.target.value.toUpperCase())}
             onKeyDown={(e) => e.key === "Enter" && codeOk && chosen.length > 0 && !approve.isPending && approve.mutate()}
           />
         </label>
         <p className="muted small">
-          O código apareceu no <b>terminal onde o Readner roda</b>. Ele prova que foi você quem iniciou a conexão. Se você não pediu isso, clique em Negar.
+          {totp ? (
+            <>Abra o app autenticador (Google Authenticator, Authy…) e digite o código de 6 dígitos de <b>Readner</b>. Ele muda a cada 30 segundos e vale uma vez só.</>
+          ) : (
+            <>O código apareceu no <b>terminal onde o Readner roda</b>. Ele prova que foi você quem iniciou a conexão.</>
+          )}{" "}
+          Se você não pediu isso, clique em Negar.
           {v.attemptsLeft < 5 && <> Restam {v.attemptsLeft} tentativas.</>}
         </p>
 

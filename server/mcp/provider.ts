@@ -7,6 +7,7 @@ import {
 import type { AuthorizationParams, OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import type { TotpStore } from "./totp.js";
 import { AuditLog, AuthStore, SCOPES, SCOPE_INFO, isScope, randomToken, sha256, type Grant, type Scope } from "./authStore.js";
 
 export const ACCESS_TTL_S = 15 * 60;
@@ -35,6 +36,8 @@ export interface ProviderOptions {
   uiUrl: string;
   /** URLs https de retorno aceitas além do loopback (comparação exata). */
   allowedRedirects?: string[];
+  /** Se o autenticador (TOTP) estiver ativado, ele substitui o código do terminal. */
+  totp?: TotpStore;
   /** Saída para o terminal do servidor. É o único lugar onde o código de aprovação aparece. */
   log: (msg: string) => void;
   now?: () => number;
@@ -49,7 +52,9 @@ interface Pending {
   codeChallenge: string;
   scopesRequested: Scope[];
   resource: string;
-  /** Só o hash fica na memória. */
+  /** Como o humano prova que é ele: código do terminal ou app autenticador. Fixado quando o pedido nasce. */
+  method: "terminal" | "totp";
+  /** Só o hash fica na memória. Vazio no modo totp. */
   pairHash: string;
   attempts: number;
   expiresAt: number;
@@ -75,6 +80,7 @@ export interface PendingView {
   scopes: { name: Scope; description: string }[];
   expiresAt: number;
   attemptsLeft: number;
+  method: "terminal" | "totp";
 }
 
 /** Remove caracteres de controle e limita o tamanho. O nome vem do agente, então não é confiável. */
@@ -172,7 +178,8 @@ export class ReadnerAuthProvider implements OAuthServerProvider {
     for (const [id, p] of this.pending) if (p.expiresAt < t) this.pending.delete(id);
     while (this.pending.size >= MAX_PENDING) this.pending.delete(this.pending.keys().next().value as string);
 
-    const code = newPairingCode();
+    const method = (await this.o.totp?.enrolled()) ? "totp" : "terminal";
+    const code = method === "terminal" ? newPairingCode() : "";
     const id = crypto.randomBytes(16).toString("base64url");
     const name = safeName(client.client_name);
     this.pending.set(id, {
@@ -184,11 +191,16 @@ export class ReadnerAuthProvider implements OAuthServerProvider {
       codeChallenge: params.codeChallenge,
       scopesRequested: requested,
       resource: this.o.resource.href,
-      pairHash: pairHash(code),
+      method,
+      pairHash: code ? pairHash(code) : "",
       attempts: 0,
       expiresAt: t + PENDING_TTL_MS,
     });
-    this.o.log(`\n[readner] Pedido de conexão de "${name}".\n[readner] Código de aprovação: ${code.slice(0, 4)}-${code.slice(4)}  (vale 10 minutos; digite na página aberta no navegador)\n`);
+    this.o.log(
+      method === "totp"
+        ? `\n[readner] Pedido de conexão de "${name}". Aprove na página do navegador com o código do app autenticador.\n`
+        : `\n[readner] Pedido de conexão de "${name}".\n[readner] Código de aprovação: ${code.slice(0, 4)}-${code.slice(4)}  (vale 10 minutos; digite na página aberta no navegador)\n`,
+    );
     await this.o.audit.write("connect_requested", { clientId: client.client_id, name, scopes: requested });
     res.redirect(302, `${this.o.uiUrl.replace(/\/$/, "")}/#/connect/${id}`);
   }
@@ -207,6 +219,7 @@ export class ReadnerAuthProvider implements OAuthServerProvider {
       scopes: SCOPES.map((name) => ({ name, description: SCOPE_INFO[name] })),
       expiresAt: p.expiresAt,
       attemptsLeft: MAX_ATTEMPTS - p.attempts,
+      method: p.method,
     };
   }
 
@@ -217,7 +230,18 @@ export class ReadnerAuthProvider implements OAuthServerProvider {
       this.pending.delete(id);
       throw new ConsentError(404, "Este pedido não existe mais ou expirou. Peça ao agente para conectar de novo.");
     }
-    if (!sameHash(pairHash(String(codeInput).slice(0, 32)), p.pairHash)) {
+    let good: boolean;
+    if (p.method === "totp") {
+      const r = await this.o.totp!.verify(String(codeInput).slice(0, 16));
+      if (!r.ok && r.locked) {
+        await this.o.audit.write("connect_locked", { clientId: p.clientId });
+        throw new ConsentError(429, `Muitas tentativas erradas. As aprovações ficam bloqueadas por ${Math.ceil((r.retryInS ?? 900) / 60)} minutos.`);
+      }
+      good = r.ok;
+    } else {
+      good = sameHash(pairHash(String(codeInput).slice(0, 32)), p.pairHash);
+    }
+    if (!good) {
       p.attempts++;
       await this.o.audit.write("connect_code_wrong", { clientId: p.clientId, attempts: p.attempts });
       if (p.attempts >= MAX_ATTEMPTS) {

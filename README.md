@@ -109,6 +109,16 @@ Use `127.0.0.1` na URL. Não use `localhost`.
 3. Você digita o código na página, confere as permissões e clica em **Aprovar**.
 4. O agente recebe um token de acesso curto. Você vê e revoga as conexões em **Agentes** (barra de cima).
 
+**Autenticador (Google Authenticator, Authy, 1Password…).** Em vez do código do terminal, você pode aprovar com o código de 6 dígitos de um app autenticador (TOTP, RFC 6238).
+
+```bash
+npm run mfa -- setup    # mostra um QR code no terminal e pede um código para confirmar
+npm run mfa -- status   # diz se está ativo
+npm run mfa -- reset    # volta ao código do terminal
+```
+
+Com o autenticador ativo, o terminal não mostra mais código nenhum. Cada código vale uma vez só, e 10 erros seguidos bloqueiam as aprovações por 15 minutos. O cadastro só roda no terminal: nenhuma rota web cria ou troca o segredo. O segredo fica em `data/auth/totp.json` (modo 0600). Quem lê esse arquivo gera os códigos, então proteja a pasta `data`.
+
 **Permissões (escopos).** `pulls:read` lê PRs, diffs e arquivos. `graph:write` envia grafos. O agente nunca comenta nem posta review no GitHub.
 
 **Ferramentas.** `list_pulls`, `get_pull`, `read_diff`, `read_file`, `list_directory`, `search_code`, `get_graph_instructions`, `get_graph`, `submit_graph`, `submit_sliced_graph`. Há também o prompt `analisar_pr`.
@@ -117,7 +127,7 @@ Use `127.0.0.1` na URL. Não use `localhost`.
 
 | Risco | Defesa |
 | --- | --- |
-| Alguém liga o agente sem você saber | Aprovação humana com código que só aparece no terminal. 5 erros cancelam o pedido (válido por 10 min). |
+| Alguém liga o agente sem você saber | Aprovação humana: código que só aparece no terminal, ou código do app autenticador (TOTP, uso único). 5 erros cancelam o pedido (válido por 10 min). |
 | Roubo do código de autorização | OAuth 2.1 com PKCE (S256 obrigatório), código de uso único válido por 60 s. Se alguém reusa o código, a conexão é revogada. |
 | Token vazado | Access token dura 15 min. Refresh token gira a cada uso. Se um refresh antigo reaparece, a conexão inteira é revogada. Limite absoluto de 90 dias. |
 | Token usado em outro servidor | Cada token vale só para `<URL>/mcp` (RFC 8707). |

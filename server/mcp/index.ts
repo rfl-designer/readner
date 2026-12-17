@@ -6,6 +6,7 @@ import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middlew
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { AuditLog, AuthStore, SCOPES } from "./authStore.js";
+import { TotpStore } from "./totp.js";
 import { ConsentError, ReadnerAuthProvider } from "./provider.js";
 import { buildMcpServer, type McpDeps } from "./tools.js";
 
@@ -53,6 +54,7 @@ export function mountMcp(app: Express, o: MountOptions) {
   const log = o.log ?? ((m: string) => console.log(m));
   const store = new AuthStore(path.join(o.dir, "auth.json"), o.now);
   const audit = new AuditLog(path.join(o.dir, "audit.log"));
+  const totp = new TotpStore(path.join(o.dir, "totp.json"), o.now);
   const resource = new URL("/mcp", o.issuerUrl);
   const provider = new ReadnerAuthProvider({
     store,
@@ -60,6 +62,7 @@ export function mountMcp(app: Express, o: MountOptions) {
     resource,
     uiUrl: o.issuerUrl.origin,
     allowedRedirects: o.allowedRedirects,
+    totp,
     log,
     now: o.now,
   });
@@ -143,12 +146,12 @@ export function mountMcp(app: Express, o: MountOptions) {
   }));
 
   app.get("/api/agents", noStore, async (_req, res) => {
-    res.json({ grants: await provider.listGrants(), audit: (await audit.tail(40)).reverse(), mcpUrl: resource.href });
+    res.json({ grants: await provider.listGrants(), audit: (await audit.tail(40)).reverse(), mcpUrl: resource.href, mfa: await totp.enrolled() });
   });
   app.delete("/api/agents/:id", noStore, consent(async (req, res) => {
     const ok = await provider.revokeGrant(String(req.params.id));
     res.status(ok ? 200 : 404).json(ok ? { ok: true } : { error: "Conexão não encontrada." });
   }));
 
-  return { provider, store, audit, resource };
+  return { provider, store, audit, resource, totp };
 }
