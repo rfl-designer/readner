@@ -11,7 +11,8 @@ import { RawGraphSchema, normalizeGraph } from "./graph.js";
 import { getJob, startJob } from "./jobs.js";
 import { HttpError, type PullProvider } from "./provider.js";
 import { shouldSlice, type SliceThreshold } from "./slices.js";
-import { getGraph, getSelection, graphIndex, graphKey, isRepoName, saveGraph, setSelection } from "./store.js";
+import { mountMcp } from "./mcp/index.js";
+import { dataRoot, getGraph, getSelection, graphIndex, graphKey, isRepoName, saveGraph, setSelection } from "./store.js";
 
 const demoProvider = config.demo ? new DemoProvider() : null;
 const provider: PullProvider | null = demoProvider ?? (config.githubToken ? new GitHubProvider(config.githubToken) : null);
@@ -36,6 +37,17 @@ app.use((req, res, next) => {
     }
   }
   next();
+});
+
+// MCP: um agente externo faz login (OAuth 2.1 + PKCE, com aprovação sua) e envia grafos.
+// O mountMcp também barra Host de fora (DNS rebinding) em todas as rotas abaixo.
+const issuerUrl = new URL(config.publicUrl || `http://127.0.0.1:${config.port}`);
+mountMcp(app, {
+  issuerUrl,
+  dir: path.join(dataRoot(), "auth"),
+  deps: { provider, getSelection, getGraph, saveGraph },
+  allowedHosts: [...config.allowedHosts, issuerUrl.hostname],
+  allowedRedirects: config.mcpRedirects,
 });
 
 function need(): PullProvider {

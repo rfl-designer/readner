@@ -219,3 +219,38 @@ export interface SubmitReviewRequest {
   headSha: string;
   comments: Omit<DraftComment, "id">[];
 }
+
+// ---- Agentes externos (MCP) ----
+
+export interface ConnectView {
+  id: string;
+  clientName: string;
+  redirectHost: string;
+  /** false quando o retorno não é para a própria máquina. */
+  loopback: boolean;
+  scopesRequested: string[];
+  scopes: { name: string; description: string }[];
+  expiresAt: number;
+  attemptsLeft: number;
+}
+
+export interface AgentGrantView {
+  id: string;
+  clientName: string;
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt: number | null;
+  expiresAt: number;
+}
+
+export interface AgentAuditEntry {
+  t: string;
+  ev: string;
+  [k: string]: unknown;
+}
+
+export interface AgentsInfo {
+  grants: AgentGrantView[];
+  audit: AgentAuditEntry[];
+  mcpUrl: string;
+}

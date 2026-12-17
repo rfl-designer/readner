@@ -27,7 +27,8 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
   const qc = useQueryClient();
   const { drafts } = useDrafts();
   const pr = useQuery({ queryKey: ["pr", repo, number], queryFn: () => api.pull(repo, number) });
-  const stored = useQuery({ queryKey: ["graph", repo, number], queryFn: () => api.graph(repo, number) });
+  // Um agente externo (MCP) pode enviar o grafo a qualquer momento, então a tela consulta de tempos em tempos.
+  const stored = useQuery({ queryKey: ["graph", repo, number], queryFn: () => api.graph(repo, number), refetchInterval: 5000 });
 
   const [jobId, setJobId] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);

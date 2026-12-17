@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { GitPullRequestArrow } from "lucide-react";
+import { Bot, GitPullRequestArrow } from "lucide-react";
+import { useState } from "react";
+import { AgentsDialog } from "./components/AgentsDialog";
+import { ConnectPage } from "./components/ConnectPage";
 import { PullList } from "./components/PullList";
 import { ReviewPage } from "./components/ReviewPage";
 import { Setup } from "./components/Setup";
@@ -8,6 +11,7 @@ import { useRoute } from "./lib/router";
 
 export function App() {
   const route = useRoute();
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const status = useQuery({ queryKey: ["status"], queryFn: api.status });
 
   if (status.isLoading) return <div className="center-screen muted">Carregando…</div>;
@@ -38,6 +42,9 @@ export function App() {
         </a>
         <div className="topbar-right">
           {s.demo && <span className="pill pill-warn" title="Dados fictícios. Nada é enviado ao GitHub nem à Anthropic.">modo demo</span>}
+          <button className="btn btn-ghost" title="Agentes conectados (MCP)" onClick={() => setAgentsOpen(true)}>
+            <Bot size={15} /> Agentes
+          </button>
           <span className="muted small" title="Modelo usado pelo agente">{s.anthropic.model}</span>
           {s.github.login && (
             <span className="user">
@@ -50,10 +57,13 @@ export function App() {
       <main className="main">
         {route.name === "home" ? (
           <PullList />
+        ) : route.name === "connect" ? (
+          <ConnectPage key={route.id} id={route.id} />
         ) : (
           <ReviewPage key={`${route.repo}#${route.number}`} repo={route.repo} number={route.number} anthropicOk={s.anthropic.configured} />
         )}
       </main>
+      {agentsOpen && <AgentsDialog onClose={() => setAgentsOpen(false)} />}
     </div>
   );
 }

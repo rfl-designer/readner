@@ -99,13 +99,13 @@ function clip(s: string): string {
   return s.length > MAX_TOOL_RESULT_CHARS ? s.slice(0, MAX_TOOL_RESULT_CHARS) + "\n… (resultado cortado)" : s;
 }
 
-interface ToolCtx {
+export interface ToolCtx {
   provider: PullProvider;
   pr: PullDetail;
   emit: Emit;
 }
 
-async function runTool(name: string, input: Record<string, unknown>, o: ToolCtx): Promise<string> {
+export async function runTool(name: string, input: Record<string, unknown>, o: ToolCtx): Promise<string> {
   const { provider, pr } = o;
   switch (name) {
     case "read_file": {

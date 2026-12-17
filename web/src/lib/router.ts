@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 
-export type Route = { name: "home" } | { name: "pr"; repo: string; number: number };
+export type Route = { name: "home" } | { name: "pr"; repo: string; number: number } | { name: "connect"; id: string };
 
 export function parseHash(hash: string): Route {
+  const c = /^#\/connect\/([A-Za-z0-9_-]{8,64})$/.exec(hash);
+  if (c) return { name: "connect", id: c[1] };
   const m = /^#\/pr\/([^/]+\/[^/]+)\/(\d+)$/.exec(hash);
   return m ? { name: "pr", repo: decodeURIComponent(m[1]), number: Number(m[2]) } : { name: "home" };
 }

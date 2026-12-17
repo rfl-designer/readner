@@ -92,6 +92,45 @@ Os resultados das ferramentas são somente leitura.
 - O servidor escuta só em `127.0.0.1`. Pedidos que alteram dados com `Origin` de fora de `localhost` são recusados.
 - O texto da PR (título, descrição, código) é tratado como dado não confiável no prompt do agente.
 
+## Conectar um agente (MCP)
+
+Um agente externo (por exemplo, o Claude Code) pode entrar no Readner, ler as PRs e **enviar o grafo**. Você vê o grafo na tela em poucos segundos.
+
+```bash
+npm run build && npm start     # use o app compilado: a página de aprovação vem dele
+claude mcp add --transport http readner http://127.0.0.1:3001/mcp
+```
+
+Use `127.0.0.1` na URL. Não use `localhost`.
+
+**Como o login funciona.**
+1. O agente abre o navegador na página de aprovação do Readner.
+2. O terminal onde o Readner roda mostra um **código de 8 letras** (ex.: `K7QM-X2TP`).
+3. Você digita o código na página, confere as permissões e clica em **Aprovar**.
+4. O agente recebe um token de acesso curto. Você vê e revoga as conexões em **Agentes** (barra de cima).
+
+**Permissões (escopos).** `pulls:read` lê PRs, diffs e arquivos. `graph:write` envia grafos. O agente nunca comenta nem posta review no GitHub.
+
+**Ferramentas.** `list_pulls`, `get_pull`, `read_diff`, `read_file`, `list_directory`, `search_code`, `get_graph_instructions`, `get_graph`, `submit_graph`, `submit_sliced_graph`. Há também o prompt `analisar_pr`.
+
+**Segurança.**
+
+| Risco | Defesa |
+| --- | --- |
+| Alguém liga o agente sem você saber | Aprovação humana com código que só aparece no terminal. 5 erros cancelam o pedido (válido por 10 min). |
+| Roubo do código de autorização | OAuth 2.1 com PKCE (S256 obrigatório), código de uso único válido por 60 s. Se alguém reusa o código, a conexão é revogada. |
+| Token vazado | Access token dura 15 min. Refresh token gira a cada uso. Se um refresh antigo reaparece, a conexão inteira é revogada. Limite absoluto de 90 dias. |
+| Token usado em outro servidor | Cada token vale só para `<URL>/mcp` (RFC 8707). |
+| Leitura do disco | Só guardamos o hash SHA-256 dos tokens. O arquivo tem modo 0600. |
+| Agente lê repositório que você não escolheu | Ele só vê os repositórios selecionados no Readner. |
+| Redirecionamento malicioso | Só `http://127.0.0.1` ou URLs exatas em `READNER_MCP_REDIRECTS`. |
+| DNS rebinding e clickjacking | O servidor recusa `Host` desconhecido (421) e envia `X-Frame-Options: DENY`. |
+| Força bruta e abuso | Limite de pedidos por IP no registro, na aprovação e no `/mcp`. |
+| Texto da PR com ordens ao agente | Todo conteúdo de PR sai marcado como dado não confiável. |
+| Rastro | Registro de auditoria (`data/auth/audit.log`) sem tokens, códigos nem conteúdo de PR. |
+
+**Limites desta versão.** O uso é **só local**. A interface e a API do Readner não têm login próprio: quem alcança a porta controla o app. Para acesso remoto, ponha um proxy HTTPS na frente e defina `READNER_PUBLIC_URL`, `READNER_ALLOWED_HOSTS` e `READNER_MCP_REDIRECTS` (veja `.env.example`). Faça isso só depois de proteger a interface também.
+
 ## Testes
 
 ```bash

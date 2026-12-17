@@ -1,5 +1,5 @@
 import type {
-  AnalysisJob, AnalyzeMode, PullDetail, PullSummary, RepoListing, ReviewComment, StatusInfo, StoredGraph, SubmitReviewRequest,
+  AgentsInfo, AnalysisJob, AnalyzeMode, ConnectView, PullDetail, PullSummary, RepoListing, ReviewComment, StatusInfo, StoredGraph, SubmitReviewRequest,
 } from "@shared/types";
 
 export class ApiError extends Error {
@@ -44,6 +44,12 @@ export const api = {
   graph: (repo: string, n: number) => call<{ stored: StoredGraph | null }>(`/api/pulls/${enc(repo)}/${n}/graph`).then((r) => r.stored),
   analyze: (repo: string, n: number, mode: AnalyzeMode = "auto") =>
     call<{ jobId: string }>(`/api/pulls/${enc(repo)}/${n}/analyze`, body({ mode })),
+  connectInfo: (id: string) => call<ConnectView>(`/api/connect/${encodeURIComponent(id)}`),
+  connectApprove: (id: string, code: string, scopes: string[]) =>
+    call<{ redirectTo: string }>(`/api/connect/${encodeURIComponent(id)}/approve`, body({ code, scopes })),
+  connectDeny: (id: string) => call<{ redirectTo: string }>(`/api/connect/${encodeURIComponent(id)}/deny`, body({})),
+  agents: () => call<AgentsInfo>("/api/agents"),
+  revokeAgent: (id: string) => call<{ ok: true }>(`/api/agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
   job: (id: string) => call<AnalysisJob>(`/api/jobs/${id}`),
   review: (repo: string, n: number, req: SubmitReviewRequest) => call<{ url: string }>(`/api/pulls/${enc(repo)}/${n}/review`, body(req)),
   reply: (repo: string, n: number, commentId: number, text: string) =>
