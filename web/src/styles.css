@@ -290,6 +290,8 @@ textarea { width: 100%; resize: vertical; }
   .radio-row { grid-template-columns: 1fr; }
   /* No celular, a legenda e o minimapa cobrem o grafo. */
   .legend, .react-flow__minimap { display: none; }
+  /* No celular, o modelo e o usuário quebravam a barra do topo em várias linhas. */
+  .topbar-model, .topbar .user { display: none; }
 }
 
 /* ---- fatias ---- */
