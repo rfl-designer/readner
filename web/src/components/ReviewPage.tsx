@@ -7,8 +7,8 @@ import { Avatar } from "../App";
 import { api } from "../lib/api";
 import { DraftsProvider, useDrafts } from "../lib/drafts";
 import { RISK_META } from "../lib/kinds";
-import type { Direction } from "../lib/layout";
 import { GraphCanvas, type NodeStats } from "./GraphCanvas";
+import { useGraphDirection } from "../lib/direction";
 import { NodePanel, type PanelTarget } from "./NodePanel";
 import { SliceBar } from "./SliceBar";
 import { SubmitReviewDialog } from "./SubmitReviewDialog";
@@ -78,7 +78,7 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
   const [selected, setSelected] = useState<string | null>(null);
   const [sliceId, setSliceId] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
-  const [dir, setDir] = useState<Direction>("LR");
+  const dir = useGraphDirection();
   const [width, setWidth] = useState(() => Number(localStorage.getItem("readner:panel-w")) || 620);
   const [dialog, setDialog] = useState(false);
   const [sentUrl, setSentUrl] = useState<string | null>(null);
@@ -222,8 +222,8 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
             <GraphCanvas
               key={`${stored.data!.createdAt}/${activeSlice?.id ?? ""}`}
               graph={view}
-              dir={dir}
-              onDirChange={setDir}
+              dir={dir.value}
+              onDirChange={dir.set}
               selectedId={selected === ALL ? null : selected}
               onSelect={(id) => (id === null ? selected !== ALL && setSelected(null) : setSelected(id))}
               onOpen={(id) => {
