@@ -45,7 +45,7 @@ export function App() {
           <button className="btn btn-ghost" title="Agentes conectados (MCP)" onClick={() => setAgentsOpen(true)}>
             <Bot size={15} /> Agentes
           </button>
-          <span className="muted small" title="Modelo usado pelo agente">{s.anthropic.model}</span>
+          <span className="muted small topbar-model" title="Modelo usado pelo agente">{s.anthropic.model}</span>
           {s.github.login && (
             <span className="user">
               <Avatar name={s.github.login} src={s.github.avatar} size={22} />
