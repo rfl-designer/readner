@@ -66,6 +66,7 @@ npm start        # tudo em http://localhost:3001
 - **Contexto.** Nós tracejados não mudaram na PR. O agente os incluiu porque fazem parte do caminho.
 - **Expandir o diff.** Os botões entre os blocos mostram as linhas ocultas, 20 por vez, ou todas.
 - **Comentar.** Passe o mouse sobre o número da linha e clique em **+**. O comentário fica *pendente* no seu navegador.
+- **No celular.** Em tela de até 900px, a review vira um *fluxo*: os nós aparecem numa lista vertical, na ordem do grafo, e cada passo mostra de onde ele vem. Toque num passo para ver o resumo, as notas e os arquivos. *Ver diff e comentar* abre o diff. O grafo continua na aba *Grafo*, de cima para baixo. As ações *Regenerar grafo* e *Dividir em fatias* ficam no menu "⋯".
 - **Enviar.** Clique em *Enviar review*. Escolha *Comentar*, *Aprovar* ou *Pedir alterações*. Todos os pendentes seguem juntos, em uma review só.
 - **Responder.** Em um comentário que já existe no GitHub, clique em *Responder*. A resposta vai na hora.
 - **Todos os arquivos.** Mostra o diff completo, sem passar pelo grafo.

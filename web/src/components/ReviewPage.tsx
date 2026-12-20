@@ -8,7 +8,8 @@ import { api } from "../lib/api";
 import { DraftsProvider, useDrafts } from "../lib/drafts";
 import { RISK_META } from "../lib/kinds";
 import { GraphCanvas, type NodeStats } from "./GraphCanvas";
-import { useGraphDirection } from "../lib/direction";
+import { useGraphDirection, useNarrow } from "../lib/direction";
+import { ReviewFlow } from "./ReviewFlow";
 import { NodePanel, type PanelTarget } from "./NodePanel";
 import { SliceBar } from "./SliceBar";
 import { SubmitReviewDialog } from "./SubmitReviewDialog";
@@ -79,6 +80,7 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
   const [sliceId, setSliceId] = useState<string | null>(null);
   const [maximized, setMaximized] = useState(false);
   const dir = useGraphDirection();
+  const narrow = useNarrow();
   const [width, setWidth] = useState(() => Number(localStorage.getItem("readner:panel-w")) || 620);
   const [dialog, setDialog] = useState(false);
   const [sentUrl, setSentUrl] = useState<string | null>(null);
@@ -161,6 +163,106 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
   const p = pr.data!;
   const counts = view ? riskCounts(view.nodes.flatMap((n) => n.notes.map((x) => x.severity))) : null;
 
+  const banners = (
+    <>
+      {sentUrl && (
+        <div className="banner banner-ok">
+          Review enviada. <a href={sentUrl} target="_blank" rel="noreferrer">Ver no GitHub</a>
+          <button className="link" onClick={() => setSentUrl(null)}>fechar</button>
+        </div>
+      )}
+      {stale && (
+        <div className="banner banner-warn">
+          <TriangleAlert size={14} /> A PR recebeu commits depois da análise. O grafo pode estar desatualizado.
+          <button className="link" disabled={running} onClick={() => analyze.mutate(regenMode)}>Regenerar</button>
+        </div>
+      )}
+      {!anthropicOk && !graph && (
+        <div className="banner banner-warn"><TriangleAlert size={14} /> ANTHROPIC_API_KEY não está configurada, então o agente não roda. Você ainda pode revisar em “Todos os arquivos”.</div>
+      )}
+    </>
+  );
+  const sliceBar = sliced && activeSlice && <SliceBar slices={slices} activeId={activeSlice.id} diff={p.files} onSelect={pickSlice} />;
+  const status = (
+    <>
+      {!graph && (running || jobError || startError) && (
+        <Progress job={job.data} running={running} error={jobError ?? startError} onRetry={() => analyze.mutate()} />
+      )}
+      {!graph && !running && !jobError && !startError && !stored.isLoading && (
+        <div className="empty-canvas">
+          <Sparkles size={26} className="accent" />
+          <h2>Sem grafo ainda</h2>
+          <p className="muted">O agente lê o diff e monta o caminho da execução. Você pode revisar os arquivos sem esperar.</p>
+          <div className="row">
+            <button className="btn btn-primary" disabled={!anthropicOk} onClick={() => analyze.mutate("auto")}>Gerar grafo</button>
+            <button className="btn" disabled={!anthropicOk} onClick={() => analyze.mutate("sliced")} title="Para PRs grandes: um grafo por fluxo.">Gerar em fatias</button>
+            <button className="btn" onClick={() => setSelected(ALL)}>Ver todos os arquivos</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+  const panel = target && (
+    <NodePanel pr={p} target={target} maximized={maximized} onToggleMax={() => setMaximized((m) => !m)} onClose={() => { setSelected(null); setMaximized(false); }} width={width} onResize={setWidth} />
+  );
+  const submitDialog = (
+    <>
+      {dialog && (
+        <SubmitReviewDialog
+          pr={p as PullDetail}
+          onClose={() => setDialog(false)}
+          onSent={(url) => {
+            setDialog(false);
+            setSentUrl(url);
+          }}
+        />
+      )}
+    </>
+  );
+  const storageKey = `${repo}#${number}@${stored.data?.createdAt}${activeSlice ? `/${activeSlice.id}` : ""}`;
+
+  if (narrow) {
+    return (
+      <ReviewFlow
+        pr={p}
+        view={view}
+        stats={stats}
+        counts={counts}
+        overviewExtra={graph && (activeSlice || slices.length > 0) && (
+          <>
+            {activeSlice && <b className="small">Fatia {slices.indexOf(activeSlice) + 1}/{slices.length} · {activeSlice.title}</b>}
+            {activeSlice?.failed && (
+              <p className="warn-text small"><TriangleAlert size={12} /> O agente não montou o grafo desta fatia. Os arquivos estão num nó só. Use “Regenerar grafo” para tentar de novo.</p>
+            )}
+            {activeSlice && (
+              <details className="muted small overview-all">
+                <summary>Sobre a PR inteira</summary>
+                <p><b>{graph.title}.</b> {graph.overview}</p>
+              </details>
+            )}
+          </>
+        )}
+        sliceBar={sliceBar}
+        banners={banners}
+        status={status}
+        overlay={<>{panel}{submitDialog}</>}
+        running={running}
+        canAnalyze={anthropicOk}
+        sliced={sliced}
+        draftCount={drafts.length}
+        onRegenerate={() => analyze.mutate(regenMode)}
+        onToggleSliced={() => analyze.mutate(sliced ? "single" : "sliced")}
+        onOpenAll={() => setSelected(ALL)}
+        onOpenNode={setSelected}
+        onSubmit={() => setDialog(true)}
+        dir={dir.value}
+        onDirChange={dir.set}
+        graphKey={`${stored.data?.createdAt}/${activeSlice?.id ?? ""}`}
+        storageKey={storageKey}
+      />
+    );
+  }
+
   return (
     <div className="review">
       <div className="review-head">
@@ -198,23 +300,9 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
         </div>
       </div>
 
-      {sliced && activeSlice && <SliceBar slices={slices} activeId={activeSlice.id} diff={p.files} onSelect={pickSlice} />}
+      {sliceBar}
 
-      {sentUrl && (
-        <div className="banner banner-ok">
-          Review enviada. <a href={sentUrl} target="_blank" rel="noreferrer">Ver no GitHub</a>
-          <button className="link" onClick={() => setSentUrl(null)}>fechar</button>
-        </div>
-      )}
-      {stale && (
-        <div className="banner banner-warn">
-          <TriangleAlert size={14} /> A PR recebeu commits depois da análise. O grafo pode estar desatualizado.
-          <button className="link" disabled={running} onClick={() => analyze.mutate(regenMode)}>Regenerar</button>
-        </div>
-      )}
-      {!anthropicOk && !graph && (
-        <div className="banner banner-warn"><TriangleAlert size={14} /> ANTHROPIC_API_KEY não está configurada, então o agente não roda. Você ainda pode revisar em “Todos os arquivos”.</div>
-      )}
+      {banners}
 
       <div className="review-body">
         <div className="canvas">
@@ -231,7 +319,7 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
                 setMaximized(true);
               }}
               stats={stats}
-              storageKey={`${repo}#${number}@${stored.data!.createdAt}${activeSlice ? `/${activeSlice.id}` : ""}`}
+              storageKey={storageKey}
             />
           )}
 
@@ -269,39 +357,14 @@ function ReviewInner({ repo, number, anthropicOk }: { repo: string; number: numb
             </div>
           )}
 
-          {!graph && (running || jobError || startError) && (
-            <Progress job={job.data} running={running} error={jobError ?? startError} onRetry={() => analyze.mutate()} />
-          )}
-          {!graph && !running && !jobError && !startError && !stored.isLoading && (
-            <div className="empty-canvas">
-              <Sparkles size={26} className="accent" />
-              <h2>Sem grafo ainda</h2>
-              <p className="muted">O agente lê o diff e monta o caminho da execução. Você pode revisar os arquivos sem esperar.</p>
-              <div className="row">
-                <button className="btn btn-primary" disabled={!anthropicOk} onClick={() => analyze.mutate("auto")}>Gerar grafo</button>
-                <button className="btn" disabled={!anthropicOk} onClick={() => analyze.mutate("sliced")} title="Para PRs grandes: um grafo por fluxo.">Gerar em fatias</button>
-                <button className="btn" onClick={() => setSelected(ALL)}>Ver todos os arquivos</button>
-              </div>
-            </div>
-          )}
+          {status}
           {graph && running && <div className="running-chip"><Loader2 className="spin" size={13} /> Regenerando…</div>}
         </div>
 
-        {target && (
-          <NodePanel pr={p} target={target} maximized={maximized} onToggleMax={() => setMaximized((m) => !m)} onClose={() => { setSelected(null); setMaximized(false); }} width={width} onResize={setWidth} />
-        )}
+        {panel}
       </div>
 
-      {dialog && (
-        <SubmitReviewDialog
-          pr={p as PullDetail}
-          onClose={() => setDialog(false)}
-          onSent={(url) => {
-            setDialog(false);
-            setSentUrl(url);
-          }}
-        />
-      )}
+      {submitDialog}
     </div>
   );
 }
