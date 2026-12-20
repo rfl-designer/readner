@@ -288,6 +288,8 @@ textarea { width: 100%; resize: vertical; }
 @media (max-width: 900px) {
   .panel { position: absolute; inset: 0; width: auto !important; max-width: none; z-index: 30; }
   .radio-row { grid-template-columns: 1fr; }
+  /* No celular, a legenda e o minimapa cobrem o grafo. */
+  .legend, .react-flow__minimap { display: none; }
 }
 
 /* ---- fatias ---- */
