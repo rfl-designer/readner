@@ -1,0 +1,469 @@
+{
+ "pull": {
+  "repo": "acme/loja-api",
+  "number": 52,
+  "title": "Cancelamento de pedidos pelo cliente",
+  "body": "Adiciona `POST /api/orders/{order}/cancel`.\n\n- Só o dono do pedido cancela (middleware)\n- Pedidos `pending` e `paid` podem ser cancelados\n- Dispara `OrderCancelled`: estorno, reposição de estoque e e-mail\n- Migração com `cancelled_at` e `cancellation_reason`",
+  "author": "mariana-dev",
+  "authorAvatar": "",
+  "draft": false,
+  "state": "open",
+  "headRef": "feat/cancelar-pedido",
+  "baseRef": "main",
+  "headSha": "a0000340123456789abcdef0123456789abcdef0",
+  "baseSha": "b0000340123456789abcdef0123456789abcdef0",
+  "url": "https://github.com/acme/loja-api/pull/52",
+  "additions": 283,
+  "deletions": 2,
+  "changedFiles": 14,
+  "files": [
+   {
+    "path": "routes/api.php",
+    "status": "modified",
+    "additions": 4,
+    "deletions": 0
+   },
+   {
+    "path": "app/Http/Middleware/EnsureOrderOwner.php",
+    "status": "added",
+    "additions": 20,
+    "deletions": 0
+   },
+   {
+    "path": "app/Http/Requests/CancelOrderRequest.php",
+    "status": "added",
+    "additions": 21,
+    "deletions": 0
+   },
+   {
+    "path": "app/Http/Controllers/OrderController.php",
+    "status": "modified",
+    "additions": 17,
+    "deletions": 2
+   },
+   {
+    "path": "app/Services/OrderCancellationService.php",
+    "status": "added",
+    "additions": 30,
+    "deletions": 0
+   },
+   {
+    "path": "app/Models/Order.php",
+    "status": "modified",
+    "additions": 10,
+    "deletions": 0
+   },
+   {
+    "path": "database/migrations/2026_12_10_120000_add_cancellation_to_orders_table.php",
+    "status": "added",
+    "additions": 25,
+    "deletions": 0
+   },
+   {
+    "path": "app/Events/OrderCancelled.php",
+    "status": "added",
+    "additions": 17,
+    "deletions": 0
+   },
+   {
+    "path": "app/Providers/EventServiceProvider.php",
+    "status": "modified",
+    "additions": 9,
+    "deletions": 0
+   },
+   {
+    "path": "app/Listeners/RefundPayment.php",
+    "status": "added",
+    "additions": 32,
+    "deletions": 0
+   },
+   {
+    "path": "app/Listeners/RestockItems.php",
+    "status": "added",
+    "additions": 18,
+    "deletions": 0
+   },
+   {
+    "path": "app/Listeners/ScheduleCancellationEmail.php",
+    "status": "added",
+    "additions": 14,
+    "deletions": 0
+   },
+   {
+    "path": "app/Jobs/SendCancellationEmail.php",
+    "status": "added",
+    "additions": 28,
+    "deletions": 0
+   },
+   {
+    "path": "tests/Feature/CancelOrderTest.php",
+    "status": "added",
+    "additions": 38,
+    "deletions": 0
+   }
+  ],
+  "comments": [
+   {
+    "id": 9001,
+    "path": "app/Listeners/RestockItems.php",
+    "line": 14,
+    "side": "RIGHT",
+    "body": "Vamos precisar de `lockForUpdate()` aqui? Tivemos um bug parecido no checkout.",
+    "author": "pedro-ops",
+    "authorAvatar": "",
+    "createdAt": "2026-12-19T12:46:39.533Z",
+    "inReplyToId": null,
+    "url": "#",
+    "outdated": false
+   }
+  ],
+  "viewer": "voce"
+ },
+ "stored": {
+  "graph": {
+   "title": "Cancelamento de pedidos pelo cliente",
+   "overview": "A PR cria a rota `POST /orders/{order}/cancel`. O middleware confere o dono do pedido, o controller delega ao `OrderCancellationService`, que muda o status em transação e dispara `OrderCancelled`. Três listeners reagem: estorno, reposição de estoque e e-mail (via job com atraso). Há migração e testes de feature.",
+   "nodes": [
+    {
+     "id": "route",
+     "kind": "entrypoint",
+     "label": "POST /orders/{order}/cancel",
+     "summary": "Nova rota protegida por `auth:sanctum` e pelo middleware `EnsureOrderOwner`.",
+     "changed": true,
+     "files": [
+      {
+       "path": "routes/api.php"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "mw",
+     "kind": "middleware",
+     "label": "EnsureOrderOwner",
+     "symbol": "EnsureOrderOwner::handle",
+     "summary": "Responde 403 quando o pedido não é do usuário autenticado.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Http/Middleware/EnsureOrderOwner.php"
+      }
+     ],
+     "notes": [
+      {
+       "severity": "low",
+       "text": "Administradores e suporte não conseguem cancelar pelo cliente. Confirme se isso é intencional.",
+       "path": "app/Http/Middleware/EnsureOrderOwner.php",
+       "line": 14
+      }
+     ]
+    },
+    {
+     "id": "req",
+     "kind": "request",
+     "label": "CancelOrderRequest",
+     "summary": "Valida `reason` (5 a 500 caracteres) e `refund_to_wallet` opcional.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Http/Requests/CancelOrderRequest.php"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "ctrl",
+     "kind": "controller",
+     "label": "OrderController@cancel",
+     "symbol": "OrderController::cancel",
+     "summary": "Chama o serviço de cancelamento e devolve o pedido atualizado.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Http/Controllers/OrderController.php"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "svc",
+     "kind": "service",
+     "label": "OrderCancellationService",
+     "symbol": "OrderCancellationService::cancel",
+     "summary": "Valida se o pedido pode ser cancelado, grava o novo status em transação e dispara o evento.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Services/OrderCancellationService.php"
+      }
+     ],
+     "notes": [
+      {
+       "severity": "high",
+       "text": "O evento é disparado dentro da transação. Os listeners rodam antes do commit e o estorno pode acontecer mesmo se a transação falhar depois. Use `ShouldDispatchAfterCommit` no evento ou dispare após `DB::transaction`.",
+       "path": "app/Services/OrderCancellationService.php",
+       "line": 25
+      },
+      {
+       "severity": "medium",
+       "text": "Duas requisições simultâneas passam por `isCancellable()` antes do `save()`. Falta `lockForUpdate()` para evitar cancelamento duplo e estorno em dobro.",
+       "path": "app/Services/OrderCancellationService.php",
+       "line": 14
+      }
+     ]
+    },
+    {
+     "id": "model",
+     "kind": "model",
+     "label": "Order",
+     "symbol": "Order::isCancellable",
+     "summary": "Novo status `cancelled`, cast de `cancelled_at` e regra `isCancellable()`.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Models/Order.php"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "mig",
+     "kind": "database",
+     "label": "orders + cancelled_at",
+     "summary": "Adiciona `cancelled_at`, `cancellation_reason` e índice composto com `status`.",
+     "changed": true,
+     "files": [
+      {
+       "path": "database/migrations/2026_12_10_120000_add_cancellation_to_orders_table.php"
+      }
+     ],
+     "notes": [
+      {
+       "severity": "low",
+       "text": "Em tabelas grandes, `ALTER TABLE` com índice pode bloquear escrita. Verifique o tamanho de `orders` em produção.",
+       "path": "database/migrations/2026_12_10_120000_add_cancellation_to_orders_table.php",
+       "line": 14
+      }
+     ]
+    },
+    {
+     "id": "evt",
+     "kind": "event",
+     "label": "OrderCancelled",
+     "summary": "Evento com o pedido e a flag de estorno para carteira. Registrado no `EventServiceProvider` com três listeners.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Events/OrderCancelled.php"
+      },
+      {
+       "path": "app/Providers/EventServiceProvider.php"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "refund",
+     "kind": "event",
+     "label": "RefundPayment",
+     "symbol": "RefundPayment::handle",
+     "summary": "Estorna no gateway ou credita na carteira, conforme `refund_to_wallet`.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Listeners/RefundPayment.php"
+      }
+     ],
+     "notes": [
+      {
+       "severity": "high",
+       "text": "Roda de forma síncrona. Se o gateway falhar, a exceção sobe até a requisição e o cliente vê erro, com o pedido já marcado como cancelado. Mova para fila com retry (`ShouldQueue`) e registre o estorno pendente.",
+       "path": "app/Listeners/RefundPayment.php",
+       "line": 30
+      },
+      {
+       "severity": "medium",
+       "text": "O listener não é idempotente. Um retry credita a carteira duas vezes.",
+       "path": "app/Listeners/RefundPayment.php",
+       "line": 26
+      }
+     ]
+    },
+    {
+     "id": "gw",
+     "kind": "external",
+     "label": "PaymentGateway",
+     "symbol": "PaymentGateway::refund",
+     "summary": "Cliente HTTP do gateway. Sem mudanças, mas é o ponto onde o estorno pode falhar.",
+     "changed": false,
+     "files": [
+      {
+       "path": "app/Services/PaymentGateway.php"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "stock",
+     "kind": "event",
+     "label": "RestockItems",
+     "symbol": "RestockItems::handle",
+     "summary": "Devolve a quantidade de cada item ao estoque do produto.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Listeners/RestockItems.php"
+      }
+     ],
+     "notes": [
+      {
+       "severity": "medium",
+       "text": "Leitura, soma e gravação sem lock: duas vendas ou cancelamentos ao mesmo tempo perdem unidades. Use `increment('stock', $qty)`. Há também N+1 em `Product::find` dentro do laço.",
+       "path": "app/Listeners/RestockItems.php",
+       "line": 14
+      }
+     ]
+    },
+    {
+     "id": "mailL",
+     "kind": "event",
+     "label": "ScheduleCancellationEmail",
+     "summary": "Agenda o job de e-mail com 1 minuto de atraso.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Listeners/ScheduleCancellationEmail.php"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "job",
+     "kind": "job",
+     "label": "SendCancellationEmail",
+     "symbol": "SendCancellationEmail::handle",
+     "summary": "Job em fila, com 3 tentativas. Envia `OrderCancelledMail` ao cliente.",
+     "changed": true,
+     "files": [
+      {
+       "path": "app/Jobs/SendCancellationEmail.php"
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "test",
+     "kind": "test",
+     "label": "CancelOrderTest",
+     "summary": "Cobre o cancelamento pelo dono e o 403 para outro usuário.",
+     "changed": true,
+     "files": [
+      {
+       "path": "tests/Feature/CancelOrderTest.php"
+      }
+     ],
+     "notes": [
+      {
+       "severity": "medium",
+       "text": "Faltam testes para pedido `shipped` (deve falhar), `reason` inválido e falha do gateway.",
+       "path": "tests/Feature/CancelOrderTest.php",
+       "line": 30
+      }
+     ]
+    }
+   ],
+   "edges": [
+    {
+     "id": "e1",
+     "source": "route",
+     "target": "mw",
+     "label": "passa por",
+     "kind": "calls"
+    },
+    {
+     "id": "e2",
+     "source": "mw",
+     "target": "req",
+     "label": "valida",
+     "kind": "calls"
+    },
+    {
+     "id": "e3",
+     "source": "req",
+     "target": "ctrl",
+     "kind": "calls"
+    },
+    {
+     "id": "e4",
+     "source": "ctrl",
+     "target": "svc",
+     "label": "cancel()",
+     "kind": "calls"
+    },
+    {
+     "id": "e5",
+     "source": "svc",
+     "target": "model",
+     "label": "isCancellable()",
+     "kind": "reads"
+    },
+    {
+     "id": "e6",
+     "source": "svc",
+     "target": "mig",
+     "label": "grava cancelled_at",
+     "kind": "writes"
+    },
+    {
+     "id": "e7",
+     "source": "svc",
+     "target": "evt",
+     "label": "dispara",
+     "kind": "dispatches"
+    },
+    {
+     "id": "e8",
+     "source": "evt",
+     "target": "refund",
+     "kind": "dispatches"
+    },
+    {
+     "id": "e9",
+     "source": "evt",
+     "target": "stock",
+     "kind": "dispatches"
+    },
+    {
+     "id": "e10",
+     "source": "evt",
+     "target": "mailL",
+     "kind": "dispatches"
+    },
+    {
+     "id": "e11",
+     "source": "refund",
+     "target": "gw",
+     "label": "refund()",
+     "kind": "calls"
+    },
+    {
+     "id": "e12",
+     "source": "mailL",
+     "target": "job",
+     "label": "dispatch + delay",
+     "kind": "dispatches"
+    },
+    {
+     "id": "e13",
+     "source": "route",
+     "target": "test",
+     "label": "coberto por",
+     "kind": "depends"
+    }
+   ]
+  },
+  "headSha": "a0000340123456789abcdef0123456789abcdef0",
+  "model": "demo",
+  "createdAt": "2026-12-20T00:43:25.241Z"
+ }
+}
